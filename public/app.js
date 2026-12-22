@@ -19,7 +19,7 @@ const S = {
   files: [],
   project: null,
   cur: null,          // aktualnie otwarty plik (obiekt z S.files)
-  pendingIn: null,    // czas ustawiony klawiszem Q, czeka na E
+  pendingIn: null,    // czas ustawiony klawiszem Q, czeka na W
   selected: null,     // id zaznaczonej sceny
   playUntil: null,    // przy podglądzie sceny: zatrzymaj w tym momencie
   onlyCurrent: false,
@@ -458,7 +458,7 @@ function tick() {
     const p = $('#tlPending');
     p.style.left = `${((a - v.start) / v.span) * 100}%`;
     p.style.width = `${((b - a) / v.span) * 100}%`;
-    $('#pendingBadge').textContent = `Q ${fmt(S.pendingIn)} → ${fmt(t)} · ${(b - a).toFixed(1)} s — naciśnij E`;
+    $('#pendingBadge').textContent = `Q ${fmt(S.pendingIn)} → ${fmt(t)} · ${(b - a).toFixed(1)} s — naciśnij W`;
   }
   if (S.playUntil != null && video.currentTime >= S.playUntil) {
     video.pause();
@@ -552,7 +552,7 @@ function cardHtml(s, n, allTags) {
         <button class="btn small ghost" data-set="start" title="Ustaw początek na bieżącą chwilę (Shift+Q)">⇤ tu</button>
         <span class="spacer"></span>
         Koniec <input class="t-end" type="text" value="${fmt(s.end, 2)}">
-        <button class="btn small ghost" data-set="end" title="Ustaw koniec na bieżącą chwilę (Shift+E)">tu ⇥</button>
+        <button class="btn small ghost" data-set="end" title="Ustaw koniec na bieżącą chwilę (Shift+W)">tu ⇥</button>
       </div>
       <div class="tagbox">
         ${s.tags.map((t) => `<button class="tag" data-remove="${esc(t)}" title="Usuń tag">${esc(t)} ✕</button>`).join('')}
@@ -571,7 +571,7 @@ function renderScenes(focus) {
   $('#chronoBtn').hidden = !S.project.manualOrder;
   if (!shown.length) {
     sceneList.innerHTML = `<div class="empty">${list.length ? 'W tym pliku nie ma jeszcze scen.' : 'Nie ma jeszcze żadnych scen.'}<br>
-      Odtwarzaj nagranie i naciskaj <kbd>Q</kbd> na początku, a <kbd>E</kbd> na końcu ciekawego fragmentu — albo <kbd>W</kbd>, żeby złapać chwilę (±3 s).</div>`;
+      Odtwarzaj nagranie i naciskaj <kbd>Q</kbd> na początku, a <kbd>W</kbd> na końcu ciekawego fragmentu — albo <kbd>E</kbd>, żeby złapać chwilę (±3 s).</div>`;
     return;
   }
   const allTags = [...new Set(list.flatMap((s) => s.tags))];
@@ -868,8 +868,8 @@ document.addEventListener('keydown', (e) => {
     Space: togglePlay,
     KeyS: togglePlay,
     KeyQ: () => (e.shiftKey ? adjustSelected('start') : markIn()),
-    KeyE: () => (e.shiftKey ? adjustSelected('end') : markOut()),
-    KeyW: markPoint,
+    KeyW: () => (e.shiftKey ? adjustSelected('end') : markOut()),
+    KeyE: markPoint,
     KeyA: () => setSpeed(S.speedIdx - 1),
     KeyD: () => setSpeed(S.speedIdx + 1),
     KeyM: toggleMute,

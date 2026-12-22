@@ -19,15 +19,15 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | Klawisz | Działanie |
 | --- | --- |
 | `Q` | początek przedziału |
-| `E` | koniec przedziału — tworzy scenę |
-| `W` | punkt — scena od −3 s do +3 s wokół bieżącej chwili (wartości do zmiany pod odtwarzaczem) |
+| `W` | koniec przedziału — tworzy scenę |
+| `E` | punkt — scena od −3 s do +3 s wokół bieżącej chwili (wartości do zmiany pod odtwarzaczem) |
 | `Spacja` | odtwórz / pauza |
 | `A` / `D` | wolniej / szybciej (0,25× – 8×) |
 | `←` / `→` | przewiń o 5 s (z `Shift` o 1 s) |
 | `,` / `.` | klatka wstecz / naprzód |
 | `↑` / `↓` | poprzedni / następny plik |
 | `1`–`5` | ocena zaznaczonej sceny (`0` usuwa) |
-| `Shift`+`Q` / `Shift`+`E` | przesuń początek / koniec zaznaczonej sceny do bieżącej chwili |
+| `Shift`+`Q` / `Shift`+`W` | przesuń początek / koniec zaznaczonej sceny do bieżącej chwili |
 | `Enter` | wpisz tytuł zaznaczonej sceny |
 | `Delete` | usuń zaznaczoną scenę |
 | `Ctrl`+`Z` | cofnij |
