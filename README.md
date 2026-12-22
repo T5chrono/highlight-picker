@@ -19,7 +19,7 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | Klawisz | Działanie |
 | --- | --- |
 | `Q` | początek przedziału |
-| `W` | koniec przedziału — tworzy scenę |
+| `W` | koniec przedziału — tworzy scenę; jeśli nagranie nie ma jeszcze żadnej sceny, `Q` można pominąć i scena zacznie się od początku nagrania |
 | `E` | punkt — scena od −3 s do +3 s wokół bieżącej chwili (wartości do zmiany pod odtwarzaczem) |
 | `Spacja` | odtwórz / pauza |
 | `A` / `D` | wolniej / szybciej (0,25× – 8×) |
@@ -27,6 +27,7 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | `,` / `.` | klatka wstecz / naprzód |
 | `↑` / `↓` | poprzedni / następny plik |
 | `1`–`5` | ocena zaznaczonej sceny (`0` usuwa) |
+| `Shift`+`1` | „!” — zaznaczona scena musi wejść do filmu (ponownie: cofa) |
 | `Shift`+`Q` / `Shift`+`W` | przesuń początek / koniec zaznaczonej sceny do bieżącej chwili |
 | `Enter` | wpisz tytuł zaznaczonej sceny |
 | `Delete` | usuń zaznaczoną scenę |
@@ -92,7 +93,7 @@ w oknie eksportu).
   "video": { "width": 3840, "height": 2160, "fps": "30000/1001", "codec": "h264" },
   "totalDuration": 13.013,
   "scenes": [
-    {"order":1,"clip":"GX012863_f000509-000899_g1e73e236.mp4","duration":13.013,"title":"zjazd przez las","rating":5,"tags":["akcja"],"notes":"slow-motion na końcu","recordedAt":"2026-06-27T08:49:10Z"}
+    {"order":1,"clip":"GX012863_f000509-000899_g1e73e236.mp4","duration":13.013,"title":"zjazd przez las","mustInclude":true,"rating":5,"tags":["akcja"],"notes":"slow-motion na końcu","recordedAt":"2026-06-27T08:49:10Z"}
   ]
 }
 ```
@@ -101,6 +102,8 @@ w oknie eksportu).
 - `video.fps` to oryginalna liczba kl/s nagrania jako dokładny ułamek (29,97 = `30000/1001`), a `width` i `height` to
   wymiary po obrocie. Scena ma własne `video` tylko wtedy, gdy różni się od reszty. Liczbę kl/s i rozdzielczość gotowego
   filmu wybiera się dopiero przy montażu.
-- Puste pola (`title`, `rating`, `tags`, `notes`) są pomijane.
+- `mustInclude` (wykrzyknik `!` na karcie sceny) oznacza, że scena musi wejść do filmu: agent może ją skrócić, ale nie
+  pominąć. `rating` to wskazówka: 5 — świetna scena, 1 — można z niej zrezygnować, brak oceny — jak 3.
+- Puste pola (`title`, `mustInclude`, `rating`, `tags`, `notes`) są pomijane.
 - Scena bez wyciętego klipu (eksport bez zaznaczonego „Wytnij klipy”) ma zamiast `clip` pola `source`, `start` i `end`:
   ścieżkę nagrania i zakres w sekundach. Korekcja kolorów nie jest wtedy nałożona.

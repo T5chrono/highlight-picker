@@ -9,6 +9,7 @@ const uid = () => `s_${Date.now().toString(36)}${Math.random().toString(36).slic
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8];
 const MIN_SCENE = 0.2;
+const RATING_HINTS = ['można pominąć', 'słabsza', 'dobra', 'bardzo dobra', 'świetna'];
 
 const video = $('#video');
 const timeline = $('#timeline');
@@ -245,6 +246,14 @@ function setRating(scene, rating) {
   if (scene.rating) flash('★'.repeat(scene.rating));
 }
 
+// Scena obowiązkowa: agent montujący film może ją skrócić, ale nie może jej pominąć.
+function toggleMust(scene) {
+  pushUndo();
+  if (scene.mustInclude) delete scene.mustInclude; else scene.mustInclude = true;
+  changed();
+  flash(scene.mustInclude ? '! Musi wejść do filmu' : 'Scena nieobowiązkowa');
+}
+
 function setSelected(id, scroll = false) {
   if (S.selected === id) return;
   S.selected = id;
@@ -270,8 +279,11 @@ function markIn() {
 
 function markOut() {
   if (!S.cur) return;
-  if (S.pendingIn == null) return toast('Najpierw naciśnij Q, aby ustawić początek przedziału.');
-  const a = Math.min(S.pendingIn, now()), b = Math.max(S.pendingIn, now());
+  // Pierwsza scena w nagraniu: samo W oznacza „od początku nagrania do teraz”.
+  const first = !S.project.scenes.some((s) => s.file === S.cur.name);
+  if (S.pendingIn == null && !first) return toast('To nagranie ma już scenę. Naciśnij Q, aby ustawić początek kolejnej.');
+  const from = S.pendingIn ?? 0;
+  const a = Math.min(from, now()), b = Math.max(from, now());
   S.pendingIn = null;
   renderPending();
   addScene(a, b, 'range');
@@ -529,7 +541,7 @@ function cardHtml(s, n, allTags) {
   const base = s.file.replace(/\.[^.]+$/, '');
   const summary = summaryText(s);
   const suggest = allTags.filter((t) => !s.tags.includes(t)).slice(0, 10);
-  const stars = [1, 2, 3, 4, 5].map((i) => `<button data-star="${i}" class="${i <= s.rating ? 'on' : ''}" title="Ocena ${i} (klawisz ${i})">★</button>`).join('');
+  const stars = [1, 2, 3, 4, 5].map((i) => `<button data-star="${i}" class="${i <= s.rating ? 'on' : ''}" title="Ocena ${i}: ${RATING_HINTS[i - 1]} (klawisz ${i})">★</button>`).join('');
   return `<div class="scene ${s.id === S.selected ? 'selected' : ''}" data-id="${s.id}">
     <div class="scene-head">
       <span class="grip" title="Przeciągnij, aby zmienić kolejność">⋮⋮</span>
@@ -543,6 +555,7 @@ function cardHtml(s, n, allTags) {
     </div>
     <div class="scene-main">
       <input class="title" type="text" placeholder="Tytuł / krótki opis" value="${esc(s.title)}">
+      <button class="must ${s.mustInclude ? 'on' : ''}" aria-pressed="${!!s.mustInclude}" title="Musi wejść do filmu (Shift+1)">!</button>
       <span class="stars">${stars}</span>
     </div>
     <div class="scene-summary" ${summary ? '' : 'hidden'}>${esc(summary)}</div>
@@ -597,12 +610,14 @@ sceneList.addEventListener('pointerdown', (e) => {
   const card = e.target.closest('.scene');
   if (!card) return;
   card.draggable = !!e.target.closest('.grip');
-  setSelected(card.dataset.id);
+  // Zaznaczenie zwija poprzednią kartę i przesuwa listę. Dla przycisków robimy to dopiero po kliknięciu,
+  // bo inaczej przycisk uciekłby spod kursora i kliknięcie by przepadło.
+  if (!e.target.closest('button')) setSelected(card.dataset.id);
 });
 
 sceneList.addEventListener('focusin', (e) => {
   const card = e.target.closest('.scene');
-  if (card) setSelected(card.dataset.id);
+  if (card && (!e.target.closest('button') || e.target.matches(':focus-visible'))) setSelected(card.dataset.id);
 });
 
 sceneList.addEventListener('click', (e) => {
@@ -610,9 +625,11 @@ sceneList.addEventListener('click', (e) => {
   if (!scene) return;
   const t = e.target.closest('button');
   if (!t) return;
+  setSelected(scene.id);
   if (t.classList.contains('jump')) return playScene(scene);
   if (t.classList.contains('del')) return deleteScene(scene.id);
   if (t.classList.contains('tocolor')) { setSelected(scene.id); return Color.open(); }
+  if (t.classList.contains('must')) return toggleMust(scene);
   if (t.dataset.star) return setRating(scene, Number(t.dataset.star));
   if (t.dataset.set) {
     if (!S.cur || scene.file !== S.cur.name) return toast('Ta scena pochodzi z innego pliku — najpierw ją otwórz.');
@@ -853,6 +870,12 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyZ') { e.preventDefault(); return undo(); }
   if (e.ctrlKey || e.altKey || e.metaKey || !S.project) return;
   if (e.key === '?') return $('#helpDlg').showModal();
+
+  if (e.shiftKey && e.code === 'Digit1') {
+    const scene = sceneById(S.selected);
+    e.preventDefault();
+    return scene ? toggleMust(scene) : toast('Najpierw zaznacz scenę, która musi wejść do filmu.');
+  }
 
   const digit = /^(?:Digit|Numpad)([0-5])$/.exec(e.code);
   if (digit) {

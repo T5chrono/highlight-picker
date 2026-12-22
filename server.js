@@ -317,6 +317,7 @@ function buildScenes(dir, project, byName) {
     // W dół do 1 ms, żeby podany czas nigdy nie wychodził poza ostatnią klatkę klipu.
     scene.duration = Math.floor(((end - start) / fps) * 1000 + 1e-6) / 1000;
     if (s.title) scene.title = s.title;
+    if (s.mustInclude) scene.mustInclude = true;
     if (s.rating) scene.rating = s.rating;
     if (s.tags && s.tags.length) scene.tags = s.tags;
     if (s.notes) scene.notes = s.notes;
@@ -333,7 +334,7 @@ function buildScenes(dir, project, byName) {
   const about = ['Sceny do montażu w docelowej kolejności.'];
   if (items.some((x) => x.cut)) about.push('clip: gotowy plik w clipsFolder, czas od 0, z dźwiękiem, korekcja kolorów już wypalona.');
   if (items.some((x) => !x.cut)) about.push('Sceny z polem source nie są wycięte: użyj fragmentu start–end (sekundy) pliku źródłowego, bez korekcji kolorów.');
-  about.push('video.fps to oryginalna liczba kl/s nagrania, a nie ustawienie filmu: fps i rozdzielczość filmu wybiera autor, więc zapytaj, jeśli ich nie podał. rating: 1–5. notes: wskazówki montażowe autora. Brak pola = autor nic nie podał.');
+  about.push('video.fps to oryginalna liczba kl/s nagrania, a nie ustawienie filmu: fps i rozdzielczość filmu wybiera autor, więc zapytaj, jeśli ich nie podał. mustInclude: scena musi wejść do filmu, można ją tylko skrócić. rating: 1–5, im niżej, tym chętniej można scenę skrócić lub pominąć; brak oceny traktuj jak 3. notes: wskazówki montażowe autora. Brak pola = autor nic nie podał.');
   return {
     schema: 'highlightpicker/scenes@2',
     about: about.join(' '),

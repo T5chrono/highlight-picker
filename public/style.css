@@ -147,6 +147,9 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .del:hover { background: color-mix(in srgb, var(--danger) 25%, transparent); color: #fff; }
 .scene-main { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .scene-main .title { flex: 1; }
+.must { flex: none; width: 24px; height: 24px; padding: 0; background: none; border: 1px solid #48505e; border-radius: 4px; color: #6b7484; cursor: pointer; font-weight: 800; }
+.must:hover { border-color: var(--danger); color: var(--text); }
+.must.on { background: var(--danger); border-color: var(--danger); color: #fff; }
 .stars { display: inline-flex; flex: none; }
 .stars button { width: 20px; height: 26px; padding: 0; background: none; border: 0; cursor: pointer; font-size: 16px; color: #48505e; }
 .stars button.on { color: var(--accent); }
