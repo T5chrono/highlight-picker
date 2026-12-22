@@ -57,52 +57,46 @@ ustawienia. Preset można zmienić (`⟳` nadpisuje go bieżącymi ustawieniami)
 Presety są wspólne dla wszystkich folderów — zapisują się w `presets.json` obok programu. Nałożenie presetu kopiuje
 wartości do sceny, więc późniejsza zmiana presetu nie zmienia już poprawionych scen.
 
-Przy eksporcie korekcja jest wypalana w klipie (ffmpeg, ta sama tablica LUT co w podglądzie), a jej ustawienia
-trafiają też do `scenes.json`. Klipy z korekcją kodują się wolniej — około 2 s na sekundę materiału 4K.
+Przy eksporcie korekcja jest wypalana w klipie (ffmpeg, ta sama tablica LUT co w podglądzie). Jej ustawienia
+zostają w `project.json` i nie trafiają do `scenes.json`. Klipy z korekcją kodują się wolniej — około 2 s na sekundę materiału 4K.
 
-Wszystko zapisuje się automatycznie w `<folder z nagraniami>\_highlights\project.json` — po ponownym
-uruchomieniu wracasz do tego samego miejsca.
+Wszystko zapisuje się automatycznie w `<folder z nagraniami>\_highlights\_app\project.json` — po ponownym
+uruchomieniu wracasz do tego samego miejsca. Plik `project.json` ze starszej wersji (wprost w `_highlights`) program
+sam przenosi do `_app` przy otwarciu folderu.
 
 ## Wynik eksportu
 
 ```
 <folder z nagraniami>\_highlights\
-  scenes.json     lista scen dla agentów AI
-  clips\          wycięte klipy: <plik>_<start ms>-<koniec ms>[_g<skrót korekcji>].mp4
-  luts\           tablice kolorów (.cube) użyte do korekcji klipów
-  project.json    stan roboczy programu
+  scenes.json        lista scen dla agentów AI — jedyny plik, który agent musi przeczytać
+  clips\             wycięte klipy: <plik>_f<pierwsza klatka>-<klatka końcowa>[_g<skrót korekcji>].mp4
+  luts\              tablice kolorów (.cube) użyte do korekcji klipów
+  _app\project.json  stan roboczy programu (nie dla agentów)
 ```
 
-Klipy to H.264 MP4 w oryginalnej rozdzielczości (4K), cięte co do klatki, z klatką kluczową co 1 s i dźwiękiem
-AAC. Ponowny eksport koduje tylko nowe lub zmienione sceny, a stare klipy, których nie używa już żadna scena,
-są usuwane (można to wyłączyć w oknie eksportu).
+Klipy to H.264 MP4 w oryginalnej rozdzielczości (4K), z klatką kluczową co 1 s i dźwiękiem AAC. Cięcia są
+wyrównane do pełnych klatek źródła, więc obraz w klipie zaczyna się dokładnie w chwili 0. Ponowny eksport koduje
+tylko nowe lub zmienione sceny, a stare klipy, których nie używa już żadna scena, są usuwane (można to wyłączyć
+w oknie eksportu).
 
-Jedna scena w `scenes.json`:
+`scenes.json` zawiera tylko to, co potrzebne do montażu, żeby nie zajmować miejsca w kontekście agenta:
 
 ```json
 {
-  "order": 1,
-  "id": "s_abc123",
-  "sourceFile": "GX012863.MP4",
-  "sourcePath": "D:/Wideo/GoPro/GX012863.MP4",
-  "start": 17.0,
-  "end": 30.0,
-  "duration": 13.0,
-  "startTimecode": "00:00:17.000",
-  "endTimecode": "00:00:30.000",
-  "type": "range",
-  "pointTime": null,
-  "title": "zjazd przez las",
-  "rating": 5,
-  "tags": ["akcja"],
-  "notes": "slow-motion na końcu",
-  "colorGrade": { "preset": "Skała w cieniu", "referenceFrame": 21.5, "settings": { "temperature": 40, "tint": 0, "saturation": 35, "exposure": 25, "contrast": 30, "highlights": 0, "shadows": 50, "whites": 0, "blacks": -30, "brilliance": 0, "curves": { "rgb": [[0, 0], [1, 1]], "r": [[0, 0], [1, 1]], "g": [[0, 0], [1, 1]], "b": [[0, 0], [1, 1]] } } },
-  "clip": { "file": "clips/GX012863_0017000-0030000_g1e73e236.mp4", "path": "D:/Wideo/GoPro/_highlights/clips/GX012863_0017000-0030000_g1e73e236.mp4", "colorGradeApplied": true, "codec": "h264", "width": 3840, "height": 2160, "fps": 29.97, "duration": 13.0 },
-  "source": { "width": 3840, "height": 2160, "fps": 29.97, "codec": "hevc", "duration": 754.587, "recordedAt": "2026-06-27T08:49:10.000000Z" }
+  "schema": "highlightpicker/scenes@2",
+  "about": "Sceny do montażu w docelowej kolejności. …",
+  "clipsFolder": "D:/Wideo/GoPro/_highlights/clips",
+  "video": { "width": 3840, "height": 2160, "fps": "30000/1001", "codec": "h264" },
+  "totalDuration": 13.013,
+  "scenes": [
+    {"order":1,"clip":"GX012863_f000509-000899_g1e73e236.mp4","duration":13.013,"title":"zjazd przez las","rating":5,"tags":["akcja"],"notes":"slow-motion na końcu","recordedAt":"2026-06-27T08:49:10Z"}
+  ]
 }
 ```
 
-`start` / `end` to sekundy w pliku źródłowym; czas w klipie (`clip.path`) zaczyna się od 0.
-`type: "point"` oznacza scenę utworzoną klawiszem `W` (`pointTime` to wskazana chwila).
-`colorGrade` to `null`, gdy scena nie ma korekcji. Gdy `clip.colorGradeApplied` jest `true`, korekcja jest już
-w klipie — agent nie powinien nakładać jej drugi raz.
+- `clip` to nazwa pliku w `clipsFolder`; czas w klipie zaczyna się od 0, a korekcja kolorów jest już wypalona.
+- `video.fps` to dokładny ułamek (29,97 kl/s = `30000/1001`). Film trzeba renderować z tą samą wartością — HyperFrames
+  domyślnie używa 30 i wtedy klatki się powtarzają. Scena ma własne `video` tylko wtedy, gdy różni się od reszty.
+- Puste pola (`title`, `rating`, `tags`, `notes`) są pomijane.
+- Scena bez wyciętego klipu (eksport bez zaznaczonego „Wytnij klipy”) ma zamiast `clip` pola `source`, `start` i `end`:
+  ścieżkę nagrania i zakres w sekundach. Korekcja kolorów nie jest wtedy nałożona.

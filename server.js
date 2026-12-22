@@ -17,6 +17,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const CONFIG_FILE = path.join(ROOT, 'config.json');
 const PRESETS_FILE = path.join(ROOT, 'presets.json');
 const OUT_DIR = '_highlights';
+const APP_DIR = '_app'; // podfolder _highlights na pliki robocze programu
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm']);
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -44,12 +45,14 @@ async function readJson(file, fallback) {
   try { return JSON.parse(await fsp.readFile(file, 'utf8')); } catch { return fallback; }
 }
 
-async function writeJsonAtomic(file, data) {
+async function writeTextAtomic(file, text) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  await fsp.writeFile(tmp, JSON.stringify(data, null, 2), 'utf8');
+  await fsp.writeFile(tmp, text, 'utf8');
   await fsp.rename(tmp, file);
 }
+
+const writeJsonAtomic = (file, data) => writeTextAtomic(file, JSON.stringify(data, null, 2));
 
 async function mapLimit(items, limit, fn) {
   const out = new Array(items.length);
@@ -85,12 +88,22 @@ function safeVideoName(name) {
 
 const probeCache = new Map();
 
+const rateValue = (rate) => { const [n, d] = String(rate).split('/').map(Number); return n > 0 && d > 0 ? n / d : 0; };
+
+// Dokładny ułamek kl/s, np. 30000/1001. Średnia z pliku bywa lekko przekłamana (długość ostatniej klatki),
+// więc gdy r_frame_rate jest niemal taka sama, to ona jest prawdziwą siatką klatek.
+function pickRate(avg, real) {
+  const a = rateValue(avg), r = rateValue(real);
+  if (r && (!a || Math.abs(r - a) / a < 0.001)) return real;
+  return a ? avg : null;
+}
+
 async function probe(file) {
   const st = await fsp.stat(file);
   const key = `${file}|${st.size}|${st.mtimeMs}`;
   if (probeCache.has(key)) return probeCache.get(key);
   const info = {
-    name: path.basename(file), size: st.size, duration: 0, width: 0, height: 0, fps: 30,
+    name: path.basename(file), size: st.size, duration: 0, width: 0, height: 0, fps: 30, rate: '30/1', frames: 0,
     codec: '', colorSpace: '', hasAudio: false, recordedAt: new Date(st.mtimeMs).toISOString(), error: null,
   };
   try {
@@ -103,8 +116,9 @@ async function probe(file) {
     info.codec = v.codec_name || '';
     info.colorSpace = v.color_space || '';
     info.hasAudio = (j.streams || []).some((s) => s.codec_type === 'audio');
-    const [n, d] = String(v.avg_frame_rate || v.r_frame_rate || '30/1').split('/').map(Number);
-    if (n > 0 && d > 0) info.fps = Math.round((n / d) * 1000) / 1000;
+    info.rate = pickRate(v.avg_frame_rate, v.r_frame_rate) || info.rate;
+    info.fps = Math.round(rateValue(info.rate) * 1000) / 1000;
+    info.frames = Number(v.nb_frames) || 0;
     const created = j.format && j.format.tags && j.format.tags.creation_time;
     if (created) info.recordedAt = created;
   } catch (e) {
@@ -137,14 +151,28 @@ async function listVideos(dir) {
 
 // ---------- project ----------
 
-const projectFile = (dir) => path.join(dir, OUT_DIR, 'project.json');
+// Stan roboczy leży w podfolderze _app, żeby agenci montujący film nie czytali go razem ze scenes.json.
+const projectFile = (dir) => path.join(dir, OUT_DIR, APP_DIR, 'project.json');
+const legacyProjectFile = (dir) => path.join(dir, OUT_DIR, 'project.json');
+
+// Starsze wersje zapisywały project.json wprost w _highlights: przenosimy go raz, bez zmiany treści.
+// Gdy się nie uda (np. plik zablokowany), loadProject odczyta go ze starego miejsca.
+async function migrateProject(dir) {
+  const from = legacyProjectFile(dir), to = projectFile(dir);
+  if (fs.existsSync(to) || !fs.existsSync(from)) return;
+  try {
+    await fsp.mkdir(path.dirname(to), { recursive: true });
+    await fsp.rename(from, to);
+  } catch { /* zostaje stare miejsce */ }
+}
 
 function defaultProject() {
   return { version: 1, settings: { pointBefore: 3, pointAfter: 3, autoNext: true }, manualOrder: false, scenes: [], fileState: {} };
 }
 
 async function loadProject(dir) {
-  const p = await readJson(projectFile(dir), null);
+  await migrateProject(dir);
+  const p = (await readJson(projectFile(dir), null)) || (await readJson(legacyProjectFile(dir), null));
   if (!p || !Array.isArray(p.scenes)) return defaultProject();
   const d = defaultProject();
   return { ...d, ...p, settings: { ...d.settings, ...(p.settings || {}) }, fileState: p.fileState || {} };
@@ -180,14 +208,27 @@ function gradeHash(scene) {
   return crypto.createHash('sha1').update(Grade.key(scene.grade)).digest('hex').slice(0, 8);
 }
 
-function clipName(scene) {
-  const base = path.basename(scene.file, path.extname(scene.file));
-  const ms = (t) => String(Math.round(t * 1000)).padStart(7, '0');
-  const hash = gradeHash(scene);
-  return `${base}_${ms(scene.start)}-${ms(scene.end)}${hash ? `_g${hash}` : ''}.mp4`;
+// Zakres sceny w pełnych klatkach źródła (end wyłącznie). Bierzemy klatkę widoczną na ekranie w zaznaczonej chwili;
+// 0,6 ms zapasu, bo czasy w projekcie są zaokrąglone do 1 ms. Cięcie między klatkami opóźniałoby początek obrazu.
+function clipFrames(scene, file) {
+  const fps = rateValue(file.rate);
+  const at = (t) => Math.floor((t + 0.0006) * fps);
+  const total = file.frames || Infinity;
+  const start = Math.min(at(scene.start), total - 1);
+  const end = Math.max(start + 1, Math.min(at(scene.end), total));
+  return { start, end, fps };
 }
 
-const CLIP_PATTERN = /_\d{7}-\d{7}(_g[0-9a-f]{8})?\.mp4$/;
+function clipName(scene, file) {
+  const base = path.basename(scene.file, path.extname(scene.file));
+  const num = (n) => String(n).padStart(6, '0');
+  const { start, end } = clipFrames(scene, file);
+  const hash = gradeHash(scene);
+  return `${base}_f${num(start)}-${num(end)}${hash ? `_g${hash}` : ''}.mp4`;
+}
+
+// Obecne nazwy (numery klatek, _f…) i te ze starszych wersji (milisekundy), żeby stare klipy też były sprzątane.
+const CLIP_PATTERN = /_(?:\d{7}-\d{7}|f\d{6,}-\d{6,})(_g[0-9a-f]{8})?\.mp4$/;
 
 // Macierz YUV→RGB źródła. Gdy plik jej nie podaje, przyjmujemy to samo co przeglądarka: BT.709 dla HD, BT.601 dla SD.
 function colorMatrix(file) {
@@ -207,14 +248,17 @@ function targetMbps(file) {
 // nie wymaga ucieczek dla dwukropka i ukośników Windows) albo null dla sceny bez korekcji.
 function encodeClip(job, src, scene, file, out, lutsDir, lutFile) {
   return new Promise((resolve, reject) => {
-    const dur = scene.end - scene.start;
+    // Start 1 ms przed klatką i koniec 1 ms przed następną: zaokrąglenia nie zgubią ani nie dodadzą klatki.
+    const { start, end, fps } = clipFrames(scene, file);
+    const from = Math.max(0, start / fps - 0.001);
+    const dur = (end - start) / fps - 0.002;
     const mbps = targetMbps(file);
     const filters = lutFile
       ? `scale=in_color_matrix=${colorMatrix(file)},format=gbrp,lut3d=file=${lutFile}:interp=trilinear,scale=out_color_matrix=bt709:out_range=limited,format=yuv420p`
       : 'scale=out_range=limited,format=yuv420p';
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
-      '-ss', scene.start.toFixed(3), '-i', src, '-t', dur.toFixed(3),
+      '-ss', from.toFixed(6), '-i', src, '-t', dur.toFixed(6),
       '-map', '0:v:0', '-map', '0:a:0?', '-dn',
       '-vf', filters, '-color_range', 'tv', ...(lutFile ? ['-colorspace', 'bt709'] : []),
       ...job.encoder.args, '-b:v', `${mbps}M`, '-maxrate', `${Math.round(mbps * 1.4)}M`, '-bufsize', `${mbps * 2}M`,
@@ -248,66 +292,57 @@ function jobStatus() {
   return { running, done, error, cancelled, total, index, sceneProgress, encoded, skipped, removed, outFile, outDir, withClips, current, encoder: job.encoder.label };
 }
 
-async function buildScenesJson(dir, project, files, withClipCheck) {
-  const outDir = path.join(dir, OUT_DIR);
-  const clipsDir = path.join(outDir, 'clips');
-  const byName = new Map(files.map((f) => [f.name, f]));
-  const scenes = [];
-  let total = 0;
-  for (const [i, s] of project.scenes.entries()) {
+// scenes.json czyta agent montujący film, więc zawiera tylko to, co potrzebne do montażu; każde pole kosztuje
+// miejsce w jego kontekście. Ustawienia kolorów i pozostałe dane scen są w _app/project.json.
+function buildScenes(dir, project, byName) {
+  const clipsDir = path.join(dir, OUT_DIR, 'clips');
+  const items = project.scenes.map((s, i) => {
     const f = byName.get(s.file);
-    const duration = Math.round((s.end - s.start) * 1000) / 1000;
-    total += duration;
-    const name = clipName(s);
-    const clipExists = withClipCheck && fs.existsSync(path.join(clipsDir, name));
-    scenes.push({
-      order: i + 1,
-      id: s.id,
-      sourceFile: s.file,
-      sourcePath: fwd(path.join(dir, s.file)),
-      start: s.start,
-      end: s.end,
-      duration,
-      startTimecode: timecode(s.start),
-      endTimecode: timecode(s.end),
-      type: s.type === 'point' ? 'point' : 'range',
-      pointTime: s.type === 'point' ? s.pointTime : null,
-      title: s.title || '',
-      rating: s.rating || 0,
-      tags: s.tags || [],
-      notes: s.notes || '',
-      colorGrade: gradeHash(s) ? {
-        preset: s.gradePresetName || null,
-        referenceFrame: s.gradeFrame != null ? s.gradeFrame : null,
-        settings: Grade.normalize(s.grade),
-      } : null,
-      clip: clipExists ? {
-        file: `clips/${name}`,
-        path: fwd(path.join(clipsDir, name)),
-        colorGradeApplied: !!gradeHash(s),
-        codec: 'h264',
-        width: f ? f.width : null,
-        height: f ? f.height : null,
-        fps: f ? f.fps : null,
-        duration,
-      } : null,
-      source: f ? { width: f.width, height: f.height, fps: f.fps, codec: f.codec, duration: f.duration, recordedAt: f.recordedAt } : null,
-    });
-  }
+    const name = clipName(s, f);
+    const cut = fs.existsSync(path.join(clipsDir, name));
+    const { start, end, fps } = clipFrames(s, f);
+    const scene = { order: i + 1 };
+    if (cut) scene.clip = name;
+    else Object.assign(scene, { source: fwd(path.join(dir, s.file)), start: s.start, end: s.end });
+    // W dół do 1 ms, żeby podany czas nigdy nie wychodził poza ostatnią klatkę klipu.
+    scene.duration = Math.floor(((end - start) / fps) * 1000 + 1e-6) / 1000;
+    if (s.title) scene.title = s.title;
+    if (s.rating) scene.rating = s.rating;
+    if (s.tags && s.tags.length) scene.tags = s.tags;
+    if (s.notes) scene.notes = s.notes;
+    scene.recordedAt = String(f.recordedAt).replace(/\.\d+Z$/, 'Z');
+    return { scene, cut, video: { width: f.width, height: f.height, fps: f.rate.replace(/\/1$/, ''), codec: cut ? 'h264' : f.codec } };
+  });
+
+  // Parametry obrazu wspólne dla większości scen podajemy raz; scena ma własne "video" tylko wtedy, gdy się różni.
+  const counts = new Map();
+  for (const { video } of items) counts.set(JSON.stringify(video), (counts.get(JSON.stringify(video)) || 0) + 1);
+  const common = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+  for (const { scene, video } of items) if (JSON.stringify(video) !== common) scene.video = video;
+
+  const about = ['Sceny do montażu w docelowej kolejności.'];
+  if (items.some((x) => x.cut)) about.push('clip: gotowy plik w clipsFolder, czas od 0, z dźwiękiem, korekcja kolorów już wypalona.');
+  if (items.some((x) => !x.cut)) about.push('Sceny z polem source nie są wycięte: użyj fragmentu start–end (sekundy) pliku źródłowego, bez korekcji kolorów.');
+  about.push('Renderuj z fps równym video.fps, inaczej klatki będą się powtarzać. rating: 1–5. notes: wskazówki montażowe autora. Brak pola = autor nic nie podał.');
   return {
-    schema: 'highlightpicker/scenes@1',
-    generatedAt: new Date().toISOString(),
-    description: 'Lista scen wybranych do montażu, w docelowej kolejności (pole order). start/end to sekundy w pliku źródłowym (sourcePath). clip to gotowy, wycięty fragment (H.264 MP4, klatka kluczowa co 1 s), którego czas zaczyna się od 0 — w kompozycji używaj clip.path. rating: 1–5 (0 = brak oceny). notes: wskazówki montażowe od autora. colorGrade: korekcja kolorów ustawiona przez autora (suwaki −100..100 i krzywe); gdy clip.colorGradeApplied = true, jest już wypalona w klipie i nie należy nakładać jej ponownie.',
-    sourceFolder: fwd(dir),
+    schema: 'highlightpicker/scenes@2',
+    about: about.join(' '),
     clipsFolder: fwd(clipsDir),
-    summary: { sceneCount: scenes.length, totalDuration: Math.round(total * 1000) / 1000, totalDurationTimecode: timecode(total) },
-    scenes,
+    video: JSON.parse(common),
+    totalDuration: Math.round(items.reduce((sum, x) => sum + x.scene.duration, 0) * 1000) / 1000,
+    scenes: items.map((x) => x.scene),
   };
 }
 
+// Jedna scena = jedna linia: czytelne, a bez wcięć, które kosztują tokeny.
+function formatScenes({ scenes, ...head }) {
+  const lines = scenes.map((s) => `    ${JSON.stringify(s)}`).join(',\n');
+  return `${JSON.stringify(head, null, 2).slice(0, -2)},\n  "scenes": [\n${lines}\n  ]\n}\n`;
+}
+
 // Usuwa wygenerowane wcześniej klipy i pliki LUT, do których nie odwołuje się już żadna scena.
-async function pruneOutputs(clipsDir, lutsDir, scenes) {
-  const keepClips = new Set(scenes.map(clipName));
+async function pruneOutputs(clipsDir, lutsDir, scenes, byName) {
+  const keepClips = new Set(scenes.map((s) => clipName(s, byName.get(s.file))));
   const keepLuts = new Set(scenes.map(gradeHash).filter(Boolean).map((h) => `${h}.cube`));
   let removed = 0;
   for (const name of await fsp.readdir(clipsDir).catch(() => [])) {
@@ -350,7 +385,7 @@ async function startExport(dir, withClips, prune) {
           thisJob.index = i;
           thisJob.sceneProgress = 0;
           thisJob.current = s.title || `${s.file} ${timecode(s.start)}`;
-          const final = path.join(clipsDir, clipName(s));
+          const final = path.join(clipsDir, clipName(s, byName.get(s.file)));
           if (fs.existsSync(final) && fs.statSync(final).size > 0) { thisJob.skipped++; continue; }
           const partial = final.replace(/\.mp4$/, '.partial.mp4');
           const hash = gradeHash(s);
@@ -368,9 +403,9 @@ async function startExport(dir, withClips, prune) {
           }
         }
         thisJob.index = thisJob.total;
-        if (prune) thisJob.removed = await pruneOutputs(clipsDir, lutsDir, project.scenes);
+        if (prune) thisJob.removed = await pruneOutputs(clipsDir, lutsDir, project.scenes, byName);
       }
-      await writeJsonAtomic(thisJob.outFile, await buildScenesJson(dir, project, files, true));
+      await writeTextAtomic(thisJob.outFile, formatScenes(buildScenes(dir, project, byName)));
       thisJob.done = true;
     } catch (e) {
       thisJob.error = thisJob.cancelled ? 'Anulowano' : String(e.message || e);
@@ -497,6 +532,7 @@ async function handle(req, res) {
       const dir = await resolveDir(q.get('dir'));
       const body = await readBody(req);
       if (!body || !Array.isArray(body.scenes)) throw new HttpError(400, 'Nieprawidłowy projekt');
+      await migrateProject(dir);
       await writeJsonAtomic(projectFile(dir), body);
       return sendJson(res, 200, { ok: true });
     }
