@@ -90,12 +90,18 @@ const probeCache = new Map();
 
 const rateValue = (rate) => { const [n, d] = String(rate).split('/').map(Number); return n > 0 && d > 0 ? n / d : 0; };
 
-// Dokładny ułamek kl/s, np. 30000/1001. Średnia z pliku bywa lekko przekłamana (długość ostatniej klatki),
-// więc gdy r_frame_rate jest niemal taka sama, to ona jest prawdziwą siatką klatek.
+const STANDARD_RATES = ['24/1', '25/1', '30/1', '50/1', '60/1', '120/1', '240/1',
+  '24000/1001', '30000/1001', '60000/1001', '120000/1001', '240000/1001'];
+
+// Oryginalna liczba kl/s nagrania jako ułamek, np. 30000/1001. GoPro podaje ją wprost. Telefon nagrywa 30 kl/s
+// z drobnymi nierównościami, przez co średnia wychodzi np. 29,653, a r_frame_rate bywa 240/1 albo 59/1;
+// wtedy bierzemy standardową wartość odpowiadającą średniej.
 function pickRate(avg, real) {
-  const a = rateValue(avg), r = rateValue(real);
-  if (r && (!a || Math.abs(r - a) / a < 0.001)) return real;
-  return a ? avg : null;
+  const a = rateValue(avg);
+  if (!a) return rateValue(real) ? real : null;
+  const near = (rate) => Math.abs(rateValue(rate) - a) / a < 0.02;
+  if (STANDARD_RATES.includes(real) && near(real)) return real;
+  return STANDARD_RATES.find(near) || avg;
 }
 
 async function probe(file) {
@@ -111,14 +117,17 @@ async function probe(file) {
     const v = (j.streams || []).find((s) => s.codec_type === 'video');
     if (!v) throw new Error('Brak ścieżki wideo');
     info.duration = Number(j.format && j.format.duration) || Number(v.duration) || 0;
-    info.width = v.width || 0;
-    info.height = v.height || 0;
+    // Wymiary po obrocie, czyli takie, jakie widać i jakie ma wycięty klip (ffmpeg obraca obraz sam).
+    const rotation = Math.abs(Number(((v.side_data_list || []).find((d) => d.rotation != null) || {}).rotation) || 0);
+    const sideways = rotation % 180 === 90;
+    info.width = (sideways ? v.height : v.width) || 0;
+    info.height = (sideways ? v.width : v.height) || 0;
     info.codec = v.codec_name || '';
     info.colorSpace = v.color_space || '';
     info.hasAudio = (j.streams || []).some((s) => s.codec_type === 'audio');
     info.rate = pickRate(v.avg_frame_rate, v.r_frame_rate) || info.rate;
     info.fps = Math.round(rateValue(info.rate) * 1000) / 1000;
-    info.frames = Number(v.nb_frames) || 0;
+    info.frames = Math.round((Number(v.duration) || 0) * rateValue(info.rate));
     const created = j.format && j.format.tags && j.format.tags.creation_time;
     if (created) info.recordedAt = created;
   } catch (e) {
@@ -260,7 +269,7 @@ function encodeClip(job, src, scene, file, out, lutsDir, lutFile) {
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', from.toFixed(6), '-i', src, '-t', dur.toFixed(6),
       '-map', '0:v:0', '-map', '0:a:0?', '-dn',
-      '-vf', filters, '-color_range', 'tv', ...(lutFile ? ['-colorspace', 'bt709'] : []),
+      '-vf', filters, '-fps_mode', 'cfr', '-r', file.rate, '-color_range', 'tv', ...(lutFile ? ['-colorspace', 'bt709'] : []),
       ...job.encoder.args, '-b:v', `${mbps}M`, '-maxrate', `${Math.round(mbps * 1.4)}M`, '-bufsize', `${mbps * 2}M`,
       '-g', String(Math.max(1, Math.round(file.fps))),
       '-c:a', 'aac', '-b:a', '192k',
@@ -323,7 +332,7 @@ function buildScenes(dir, project, byName) {
   const about = ['Sceny do montażu w docelowej kolejności.'];
   if (items.some((x) => x.cut)) about.push('clip: gotowy plik w clipsFolder, czas od 0, z dźwiękiem, korekcja kolorów już wypalona.');
   if (items.some((x) => !x.cut)) about.push('Sceny z polem source nie są wycięte: użyj fragmentu start–end (sekundy) pliku źródłowego, bez korekcji kolorów.');
-  about.push('Renderuj z fps równym video.fps, inaczej klatki będą się powtarzać. rating: 1–5. notes: wskazówki montażowe autora. Brak pola = autor nic nie podał.');
+  about.push('video.fps to oryginalna liczba kl/s nagrania, a nie ustawienie filmu: fps i rozdzielczość filmu wybiera autor, więc zapytaj, jeśli ich nie podał. rating: 1–5. notes: wskazówki montażowe autora. Brak pola = autor nic nie podał.');
   return {
     schema: 'highlightpicker/scenes@2',
     about: about.join(' '),

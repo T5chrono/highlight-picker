@@ -74,7 +74,9 @@ sam przenosi do `_app` przy otwarciu folderu.
   _app\project.json  stan roboczy programu (nie dla agentów)
 ```
 
-Klipy to H.264 MP4 w oryginalnej rozdzielczości (4K), z klatką kluczową co 1 s i dźwiękiem AAC. Cięcia są
+Klipy to H.264 MP4 w oryginalnej rozdzielczości i z oryginalną liczbą klatek na sekundę (np. 29,97 lub 59,94 z GoPro,
+30 z telefonu), z klatką kluczową co 1 s i dźwiękiem AAC. Telefony nagrywają z drobnymi nierównościami — w klipie
+klatki są rozłożone równo, więc tam, gdzie telefon zgubił klatkę, poprzednia jest powtórzona. Cięcia są
 wyrównane do pełnych klatek źródła, więc obraz w klipie zaczyna się dokładnie w chwili 0. Ponowny eksport koduje
 tylko nowe lub zmienione sceny, a stare klipy, których nie używa już żadna scena, są usuwane (można to wyłączyć
 w oknie eksportu).
@@ -95,8 +97,9 @@ w oknie eksportu).
 ```
 
 - `clip` to nazwa pliku w `clipsFolder`; czas w klipie zaczyna się od 0, a korekcja kolorów jest już wypalona.
-- `video.fps` to dokładny ułamek (29,97 kl/s = `30000/1001`). Film trzeba renderować z tą samą wartością — HyperFrames
-  domyślnie używa 30 i wtedy klatki się powtarzają. Scena ma własne `video` tylko wtedy, gdy różni się od reszty.
+- `video.fps` to oryginalna liczba kl/s nagrania jako dokładny ułamek (29,97 = `30000/1001`), a `width` i `height` to
+  wymiary po obrocie. Scena ma własne `video` tylko wtedy, gdy różni się od reszty. Liczbę kl/s i rozdzielczość gotowego
+  filmu wybiera się dopiero przy montażu.
 - Puste pola (`title`, `rating`, `tags`, `notes`) są pomijane.
 - Scena bez wyciętego klipu (eksport bez zaznaczonego „Wytnij klipy”) ma zamiast `clip` pola `source`, `start` i `end`:
   ścieżkę nagrania i zakres w sekundach. Korekcja kolorów nie jest wtedy nałożona.
