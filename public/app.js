@@ -39,7 +39,7 @@ async function api(url, opts = {}) {
   }
   const res = await fetch(url, init);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Błąd ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Błąd ${res.status}`), { status: res.status });
   return data;
 }
 
@@ -925,7 +925,29 @@ async function browseTo(dir) {
   }
 }
 
-$('#folderBtn').addEventListener('click', () => { $('#folderDlg').showModal(); browseTo(S.folder); });
+// Okno Eksploratora Windows. Gdy nie da się go otworzyć, zostaje lista folderów w programie.
+async function pickFolder() {
+  const dlg = $('#folderDlg');
+  const buttons = [$('#folderBtn'), $('#folderExplorer')];
+  for (const b of buttons) b.disabled = true;
+  try {
+    const picked = await api('/api/pick-folder', { method: 'POST', body: { dir: S.folder } });
+    if (!picked.dir) return;
+    if (picked.videoCount) {
+      if (dlg.open) dlg.close();
+      await openFolder(picked.dir);
+    } else if (dlg.open) await browseTo(picked.dir);
+    else toast(`W tym folderze nie ma plików wideo: ${picked.dir}`, true);
+  } catch (e) {
+    toast(e.message, true);
+    if (e.status !== 409 && !dlg.open) { dlg.showModal(); browseTo(S.folder); }
+  } finally {
+    for (const b of buttons) b.disabled = false;
+  }
+}
+
+$('#folderBtn').addEventListener('click', pickFolder);
+$('#folderExplorer').addEventListener('click', pickFolder);
 $('#folderGo').addEventListener('click', () => browseTo($('#folderInput').value));
 $('#folderInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); browseTo(e.target.value); } });
 $('#folderBrowse').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) browseTo(b.dataset.path); });

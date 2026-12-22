@@ -16,6 +16,7 @@ const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, 'public');
 const CONFIG_FILE = path.join(ROOT, 'config.json');
 const PRESETS_FILE = path.join(ROOT, 'presets.json');
+const PICKER_FILE = path.join(ROOT, 'pick-folder.ps1');
 const OUT_DIR = '_highlights';
 const APP_DIR = '_app'; // podfolder _highlights na pliki robocze programu
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm']);
@@ -511,6 +512,27 @@ async function browse(input) {
   return { dir, parent: up === dir ? '' : up, dirs, videoCount };
 }
 
+// Okno wyboru folderu z Eksploratora Windows. Otwiera je PowerShell, bo przeglądarka nie podaje stronie pełnej ścieżki.
+// Zwraca '' po anulowaniu. Zamknięcie lub odświeżenie strony zamyka też okno.
+let picking = false;
+function pickFolder(res, start) {
+  if (process.platform !== 'win32') throw new HttpError(501, 'Okno Eksploratora działa tylko w Windows.');
+  if (picking) throw new HttpError(409, 'Okno wyboru folderu jest już otwarte.');
+  picking = true;
+  return new Promise((resolve, reject) => {
+    const proc = execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PICKER_FILE], {
+      windowsHide: true,
+      env: { ...process.env, HP_START: String(start || ''), HP_TITLE: 'Wybierz folder z nagraniami' },
+    }, (err, stdout, stderr) => {
+      picking = false;
+      if (!err) return resolve(Buffer.from(stdout.trim(), 'base64').toString('utf8'));
+      if (!proc.killed) console.error(stderr || err);
+      reject(new HttpError(500, 'Nie udało się otworzyć okna Eksploratora.'));
+    });
+    res.on('close', () => proc.kill());
+  });
+}
+
 async function handle(req, res) {
   const host = (req.headers.host || '').toLowerCase();
   if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) throw new HttpError(403, 'Niedozwolony host');
@@ -537,6 +559,11 @@ async function handle(req, res) {
     }
     case 'GET /api/browse':
       return sendJson(res, 200, await browse(q.get('dir')));
+    case 'POST /api/pick-folder': {
+      const body = await readBody(req);
+      const dir = await pickFolder(res, body && body.dir);
+      return sendJson(res, 200, dir ? await browse(dir) : { dir: '' });
+    }
     case 'PUT /api/project': {
       const dir = await resolveDir(q.get('dir'));
       const body = await readBody(req);

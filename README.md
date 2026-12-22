@@ -12,7 +12,8 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 
 ## Praca
 
-1. Kliknij nazwę folderu u góry i wskaż folder z nagraniami (wczytywane są wszystkie pliki wideo).
+1. Kliknij nazwę folderu u góry i wskaż folder z nagraniami w oknie Eksploratora (wczytywane są wszystkie pliki wideo).
+   Okno pokazuje tylko foldery, bez plików. Gdyby nie dało się go otworzyć, program pokaże własną listę folderów.
 2. Odtwarzaj i zaznaczaj:
 
 | Klawisz | Działanie |
