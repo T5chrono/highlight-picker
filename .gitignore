@@ -1,0 +1,8 @@
+# nagrania i wyniki eksportu
+GoPro/
+_highlights/
+
+# ostatnio otwarty folder (lokalne ustawienie, tworzone przez program)
+config.json
+
+*.tmp

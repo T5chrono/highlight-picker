@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HighlightPicker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Highlight<span>Picker</span></div>
+    <button id="folderBtn" class="folder" title="Zmień folder z nagraniami">
+      <span class="folder-label">Folder</span>
+      <span id="folderPath" class="folder-path">—</span>
+    </button>
+    <div class="spacer"></div>
+    <div id="stats" class="stats"></div>
+    <div id="saveStatus" class="save-status"></div>
+    <button id="helpBtn" class="btn ghost">Skróty <kbd>?</kbd></button>
+    <button id="exportBtn" class="btn primary">Eksportuj sceny</button>
+  </header>
+
+  <main class="layout">
+    <aside class="panel files">
+      <div class="panel-head">
+        <h2>Nagrania</h2>
+        <span id="fileCount" class="muted"></span>
+      </div>
+      <div id="fileList" class="file-list"></div>
+    </aside>
+
+    <section class="player">
+      <div class="stage">
+        <video id="video" preload="auto" playsinline></video>
+        <canvas id="gl" class="gl" hidden></canvas>
+        <div id="videoMsg" class="video-msg" hidden></div>
+        <div id="flash" class="flash" hidden></div>
+        <div id="pendingBadge" class="pending-badge" hidden></div>
+      </div>
+
+      <div class="timeline-wrap">
+        <div id="timeline" class="timeline">
+          <div class="tl-clip">
+            <div id="tlScenes"></div>
+            <div id="tlPending" class="tl-pending" hidden></div>
+          </div>
+          <div id="tlHead" class="tl-head"></div>
+        </div>
+        <div class="tl-times">
+          <span id="timeNow">0:00.0</span>
+          <span id="fileTitle" class="file-title"></span>
+          <span class="zoom" title="Powiększenie osi czasu — także kółkiem myszy nad osią; dwuklik na scenie przybliża ją">
+            <span id="tlRange"></span>
+            <button id="zoomOut" class="btn ghost small">−</button>
+            <button id="zoomIn" class="btn ghost small">+</button>
+            <button id="zoomAll" class="btn ghost small">cały plik</button>
+          </span>
+          <span id="timeDur">0:00.0</span>
+        </div>
+      </div>
+
+      <div class="transport">
+        <button id="playBtn" class="btn icon" title="Odtwórz / pauza (Spacja)">▶</button>
+        <button id="slowerBtn" class="btn ghost" title="Wolniej (A)">−</button>
+        <span id="speed" class="speed" title="Prędkość odtwarzania (A / D)">1×</span>
+        <button id="fasterBtn" class="btn ghost" title="Szybciej (D)">+</button>
+        <button id="muteBtn" class="btn ghost" title="Wycisz / włącz dźwięk (M)">🔊</button>
+        <div class="sep"></div>
+        <button id="inBtn" class="btn mark"><kbd>Q</kbd> Początek</button>
+        <button id="pointBtn" class="btn mark"><kbd>W</kbd> Punkt</button>
+        <button id="outBtn" class="btn mark"><kbd>E</kbd> Koniec</button>
+        <div class="spacer"></div>
+        <label class="mini" title="Ile sekund przed i po punkcie (W) trafia do sceny">
+          Punkt: −<input id="pointBefore" type="number" min="0" max="60" step="0.5">s / +<input id="pointAfter" type="number" min="0" max="60" step="0.5">s
+        </label>
+        <label class="mini check" title="Po zakończeniu pliku automatycznie odtwarzaj następny">
+          <input id="autoNext" type="checkbox"> auto-następny
+        </label>
+      </div>
+    </section>
+
+    <aside class="panel scenes">
+      <div class="panel-head">
+        <div class="tabs">
+          <button class="tab active" data-tab="scenes">Sceny</button>
+          <button class="tab" data-tab="color" title="Korekcja kolorów zaznaczonej sceny (C)">Kolory</button>
+        </div>
+        <span id="sceneTools" class="scene-tools">
+          <label class="mini check"><input id="onlyCurrent" type="checkbox"> tylko ten plik</label>
+          <button id="chronoBtn" class="btn ghost small" hidden title="Przywróć kolejność chronologiczną">↺ chronologicznie</button>
+        </span>
+      </div>
+      <div id="sceneList" class="scene-list"></div>
+
+      <div id="colorPanel" class="color-panel" hidden>
+        <div id="colorEmpty" class="empty">Zaznacz scenę, której kolory chcesz poprawić — na liście scen albo na osi czasu.</div>
+        <div id="colorBody" hidden>
+          <div class="c-row c-head">
+            <button id="cPrev" class="btn ghost small" title="Poprzednia scena">◀</button>
+            <div id="cScene" class="c-scene"></div>
+            <button id="cNext" class="btn ghost small" title="Następna scena">▶</button>
+          </div>
+          <div class="c-row">
+            <span class="muted">Klatka wzorcowa</span>
+            <button id="cFrameGo" class="btn ghost small" title="Wróć do klatki wzorcowej"></button>
+            <span class="spacer"></span>
+            <button id="cFrameSet" class="btn small" title="Ustaw klatkę, którą teraz widzisz, jako wzorcową dla tej sceny">Ustaw bieżącą</button>
+          </div>
+          <div class="c-row">
+            <button id="cHold" class="btn small" title="Przytrzymaj, aby zobaczyć obraz bez korekcji (klawisz B)">Przytrzymaj: oryginał</button>
+            <span class="spacer"></span>
+            <button id="cReset" class="btn ghost small" title="Usuń całą korekcję tej sceny">Resetuj wszystko</button>
+          </div>
+
+          <section class="c-sec">
+            <h4>Presety</h4>
+            <div id="presetList" class="preset-list"></div>
+            <div class="c-row">
+              <input id="presetName" type="text" placeholder="Nazwa nowego presetu" maxlength="80">
+              <button id="presetSave" class="btn small">Zapisz preset</button>
+            </div>
+          </section>
+
+          <div id="sliders"></div>
+
+          <section class="c-sec">
+            <h4>Curves</h4>
+            <div class="c-row">
+              <div id="curveTabs" class="curve-tabs">
+                <button data-ch="rgb" class="active">RGB</button>
+                <button data-ch="r">R</button>
+                <button data-ch="g">G</button>
+                <button data-ch="b">B</button>
+              </div>
+              <span class="spacer"></span>
+              <button id="curveReset" class="btn ghost small">Reset krzywej</button>
+            </div>
+            <canvas id="curve" class="curve"></canvas>
+            <div class="muted hint">Kliknij, aby dodać punkt · przeciągnij, aby zmienić · dwuklik usuwa punkt</div>
+          </section>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <dialog id="folderDlg" class="dlg">
+    <h3>Wybierz folder z nagraniami</h3>
+    <div class="row">
+      <input id="folderInput" type="text" spellcheck="false" placeholder="np. D:\Wideo\GoPro">
+      <button id="folderGo" class="btn">Przejdź</button>
+    </div>
+    <div id="folderBrowse" class="browse"></div>
+    <div id="folderInfo" class="muted"></div>
+    <div class="dlg-actions">
+      <button class="btn ghost" data-close>Anuluj</button>
+      <button id="folderOpen" class="btn primary">Otwórz ten folder</button>
+    </div>
+  </dialog>
+
+  <dialog id="exportDlg" class="dlg">
+    <h3>Eksport scen</h3>
+    <p id="exportSummary" class="muted"></p>
+    <label class="check line"><input id="exportClips" type="checkbox" checked> Wytnij klipy (H.264 MP4 w oryginalnej rozdzielczości, dokładne cięcie, z korekcją kolorów)</label>
+    <label class="check line"><input id="exportPrune" type="checkbox" checked> Usuń stare klipy, których nie używa już żadna scena</label>
+    <div id="exportProgress" hidden>
+      <div class="bar"><div id="exportBar"></div></div>
+      <div id="exportText" class="muted"></div>
+    </div>
+    <div id="exportResult" class="export-result" hidden></div>
+    <div class="dlg-actions">
+      <button id="exportCopyPath" class="btn ghost" hidden>Kopiuj ścieżkę</button>
+      <button id="exportCopy" class="btn ghost" hidden>Kopiuj JSON</button>
+      <button id="exportReveal" class="btn ghost" hidden>Otwórz folder</button>
+      <div class="spacer"></div>
+      <button id="exportClose" class="btn ghost" data-close>Zamknij</button>
+      <button id="exportCancel" class="btn" hidden>Anuluj eksport</button>
+      <button id="exportStart" class="btn primary">Eksportuj</button>
+    </div>
+  </dialog>
+
+  <dialog id="helpDlg" class="dlg">
+    <h3>Skróty klawiszowe</h3>
+    <div class="keys">
+      <div><kbd>Q</kbd><span>początek przedziału</span></div>
+      <div><kbd>E</kbd><span>koniec przedziału — tworzy scenę</span></div>
+      <div><kbd>W</kbd><span>punkt — scena od −3 s do +3 s wokół tej chwili</span></div>
+      <div><kbd>Spacja</kbd><span>odtwórz / pauza</span></div>
+      <div><kbd>A</kbd> <kbd>D</kbd><span>wolniej / szybciej</span></div>
+      <div><kbd>←</kbd> <kbd>→</kbd><span>przewiń o 5 s (z <kbd>Shift</kbd> o 1 s)</span></div>
+      <div><kbd>,</kbd> <kbd>.</kbd><span>klatka wstecz / naprzód</span></div>
+      <div><kbd>↑</kbd> <kbd>↓</kbd><span>poprzedni / następny plik</span></div>
+      <div><kbd>M</kbd><span>wycisz / włącz dźwięk</span></div>
+      <div><kbd>1</kbd>–<kbd>5</kbd><span>ocena zaznaczonej sceny (<kbd>0</kbd> usuwa ocenę)</span></div>
+      <div><kbd>Shift</kbd>+<kbd>Q</kbd> / <kbd>E</kbd><span>przesuń początek / koniec zaznaczonej sceny do bieżącej chwili</span></div>
+      <div><kbd>Enter</kbd><span>wpisz tytuł zaznaczonej sceny</span></div>
+      <div><kbd>C</kbd><span>korekcja kolorów zaznaczonej sceny (i powrót do listy)</span></div>
+      <div><kbd>B</kbd><span>przytrzymaj, aby zobaczyć obraz bez korekcji</span></div>
+      <div><kbd>Delete</kbd><span>usuń zaznaczoną scenę</span></div>
+      <div><kbd>Ctrl</kbd>+<kbd>Z</kbd><span>cofnij</span></div>
+      <div><kbd>Esc</kbd><span>anuluj rozpoczęty przedział / wyjdź z pola tekstowego</span></div>
+    </div>
+    <div class="dlg-actions"><button class="btn primary" data-close>OK</button></div>
+  </dialog>
+
+  <script src="grade.js"></script>
+  <script src="app.js"></script>
+  <script src="color.js"></script>
+</body>
+</html>

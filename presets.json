@@ -1,0 +1,130 @@
+{
+  "presets": [
+    {
+      "id": "p_mxknleqwa09f",
+      "name": "Waymo",
+      "grade": {
+        "curves": {
+          "rgb": [
+            [
+              0,
+              0
+            ],
+            [
+              0.51,
+              0.426
+            ],
+            [
+              0.687,
+              0.614
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "r": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "g": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "b": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        "temperature": 10,
+        "tint": 0,
+        "saturation": -19,
+        "exposure": 5,
+        "contrast": 10,
+        "highlights": 0,
+        "shadows": -10,
+        "whites": 0,
+        "blacks": -5,
+        "brilliance": 5
+      },
+      "createdAt": "2026-12-12T16:53:00.776Z"
+    },
+    {
+      "id": "p_mxko3756d4g9",
+      "name": "GoldenGate",
+      "grade": {
+        "curves": {
+          "rgb": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "r": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "g": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ],
+          "b": [
+            [
+              0,
+              0
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        "temperature": 0,
+        "tint": 0,
+        "saturation": -5,
+        "exposure": 3,
+        "contrast": 0,
+        "highlights": 15,
+        "shadows": -9,
+        "whites": 10,
+        "blacks": -15,
+        "brilliance": 3
+      },
+      "createdAt": "2026-12-12T17:06:50.730Z"
+    }
+  ]
+}

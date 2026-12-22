@@ -1,0 +1,202 @@
+// Silnik korekcji kolorów — wspólny dla przeglądarki (podgląd) i serwera (eksport).
+// Cała korekcja to funkcja kolor → kolor, więc da się ją zapisać jako tablicę 3D LUT:
+// przeglądarka nakłada ją shaderem na obraz wideo, a ffmpeg filtrem lut3d przy eksporcie.
+// Dzięki temu podgląd i wycięty klip dają ten sam wynik.
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.Grade = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const KEYS = ['temperature', 'tint', 'saturation', 'exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance'];
+  const CHANNELS = ['rgb', 'r', 'g', 'b'];
+  const TABLE = 1024;
+
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+  const round4 = (v) => Math.round(v * 10000) / 10000;
+  const identityCurve = () => [[0, 0], [1, 1]];
+
+  function neutral() {
+    const g = { curves: {} };
+    for (const k of KEYS) g[k] = 0;
+    for (const c of CHANNELS) g.curves[c] = identityCurve();
+    return g;
+  }
+
+  function normCurve(pts) {
+    if (!Array.isArray(pts)) return identityCurve();
+    const sorted = pts
+      .filter((p) => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1]))
+      .map((p) => [round4(clamp01(Number(p[0]))), round4(clamp01(Number(p[1])))])
+      .sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const p of sorted) if (!out.length || p[0] - out[out.length - 1][0] >= 0.001) out.push(p);
+    return out.length >= 2 ? out : identityCurve();
+  }
+
+  function normalize(grade) {
+    const g = neutral();
+    if (!grade || typeof grade !== 'object') return g;
+    for (const k of KEYS) {
+      const v = Math.round(Number(grade[k]) || 0);
+      g[k] = Math.max(-100, Math.min(100, v));
+    }
+    for (const c of CHANNELS) g.curves[c] = normCurve(grade.curves && grade.curves[c]);
+    return g;
+  }
+
+  function isIdentityCurve(pts) {
+    return pts[0][0] === 0 && pts[pts.length - 1][0] === 1 && pts.every((p) => Math.abs(p[0] - p[1]) < 0.0005);
+  }
+
+  function isNeutral(grade) {
+    if (!grade) return true;
+    const g = normalize(grade);
+    return KEYS.every((k) => g[k] === 0) && CHANNELS.every((c) => isIdentityCurve(g.curves[c]));
+  }
+
+  const key = (grade) => JSON.stringify(normalize(grade));
+
+  // Monotoniczny sześcienny splajn Hermite'a (Fritsch–Carlson): gładki, bez „przestrzeleń” między punktami.
+  function spline(pts) {
+    const n = pts.length;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const dx = [], slope = [];
+    for (let i = 0; i < n - 1; i++) {
+      dx[i] = xs[i + 1] - xs[i];
+      slope[i] = (ys[i + 1] - ys[i]) / dx[i];
+    }
+    const tan = new Array(n);
+    tan[0] = slope[0];
+    tan[n - 1] = slope[n - 2];
+    for (let i = 1; i < n - 1; i++) {
+      if (slope[i - 1] * slope[i] <= 0) tan[i] = 0;
+      else {
+        const w1 = 2 * dx[i] + dx[i - 1], w2 = dx[i] + 2 * dx[i - 1];
+        tan[i] = (w1 + w2) / (w1 / slope[i - 1] + w2 / slope[i]);
+      }
+    }
+    return (x) => {
+      if (x <= xs[0]) return ys[0];
+      if (x >= xs[n - 1]) return ys[n - 1];
+      let i = 0;
+      while (x > xs[i + 1]) i++;
+      const h = dx[i], t = (x - xs[i]) / h, t2 = t * t, t3 = t2 * t;
+      return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * tan[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * tan[i + 1];
+    };
+  }
+
+  function sampleCurve(pts, size) {
+    const f = spline(normCurve(pts));
+    const out = new Float32Array(size + 1);
+    for (let i = 0; i <= size; i++) out[i] = clamp01(f(i / size));
+    return out;
+  }
+
+  const lookup = (table, x) => {
+    const p = clamp01(x) * TABLE;
+    const i = p >= TABLE ? TABLE - 1 : Math.floor(p);
+    return table[i] + (table[i + 1] - table[i]) * (p - i);
+  };
+
+  // Krzywa tonalna z suwaków, liczona na jasności piksela.
+  function toneTable(g) {
+    const c = g.contrast / 100, hi = g.highlights / 100, sh = g.shadows / 100;
+    const w = g.whites / 100, b = g.blacks / 100, br = g.brilliance / 100;
+
+    // Contrast: krzywa S wokół środka (potęga > 1 wzmacnia, < 1 spłaszcza); krańce zostają na miejscu.
+    const power = Math.pow(2, c * 0.9);
+    const contrast = (x) => (x < 0.5 ? 0.5 * Math.pow(2 * x, power) : 1 - 0.5 * Math.pow(2 * (1 - x), power));
+
+    // Blacks / Shadows / Highlights / Whites: punkty kontrolne splajnu; środek (0.5) jest kotwicą.
+    const pts = [
+      b >= 0 ? [0, b * 0.12] : [-b * 0.12, 0],
+      [0.25, 0.25 + sh * 0.14],
+      [0.5, 0.5],
+      [0.75, 0.75 + hi * 0.14],
+      w >= 0 ? [1 - w * 0.15, 1] : [1, 1 + w * 0.15],
+    ];
+    for (let i = 1; i < pts.length; i++) pts[i][1] = Math.max(pts[i][1], pts[i - 1][1]);
+    const sliders = spline(pts);
+
+    // Brilliance: rozjaśnia cienie i środek, lekko przygasza światła (ujemna wartość — odwrotnie).
+    const brilliance = spline([[0, 0], [0.25, 0.25 + br * 0.07], [0.5, 0.5 + br * 0.03], [0.75, 0.75 - br * 0.02], [1, 1]]);
+
+    const table = new Float32Array(TABLE + 1);
+    for (let i = 0; i <= TABLE; i++) table[i] = clamp01(brilliance(clamp01(sliders(contrast(i / TABLE)))));
+    return table;
+  }
+
+  // Zwraca funkcję (r, g, b, out, offset) przeliczającą jeden kolor; wartości 0..1 w przestrzeni obrazu (gamma).
+  function compile(grade) {
+    const g = normalize(grade);
+
+    // Temperature (+ cieplej) i Tint (+ magenta) jako wzmocnienia kanałów, znormalizowane do stałej jasności.
+    const t = g.temperature / 100, ti = g.tint / 100;
+    let kr = 1 + 0.28 * t + 0.06 * ti, kg = 1 - 0.22 * ti, kb = 1 - 0.28 * t + 0.06 * ti;
+    const norm = 0.2126 * kr + 0.7152 * kg + 0.0722 * kb;
+    // Exposure: ±1,5 EV w świetle liniowym, czyli mnożnik 2^(EV/2.2) w przestrzeni gamma.
+    const gain = Math.pow(2, ((g.exposure / 100) * 1.5) / 2.2);
+    kr = (kr / norm) * gain; kg = (kg / norm) * gain; kb = (kb / norm) * gain;
+
+    const tone = toneTable(g);
+    const master = sampleCurve(g.curves.rgb, TABLE);
+    const curveR = sampleCurve(g.curves.r, TABLE), curveG = sampleCurve(g.curves.g, TABLE), curveB = sampleCurve(g.curves.b, TABLE);
+    const sat = (1 + g.saturation / 100) * (1 + 0.08 * (g.brilliance / 100));
+
+    return (r, gr, b, out, o) => {
+      r *= kr; gr *= kg; b *= kb;
+
+      // Ton: nowa jasność z tabeli. Jasne piksele skalujemy (zachowuje barwę), ciemne przesuwamy (stabilne przy czerni).
+      const l = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+      const lc = clamp01(l);
+      const l2 = lookup(tone, lc);
+      if (l > 1e-5) {
+        const ratio = l2 / l, shift = l2 - l;
+        let k = lc / 0.2;
+        k = k >= 1 ? 1 : k * k * (3 - 2 * k);
+        r = r + shift + (r * ratio - r - shift) * k;
+        gr = gr + shift + (gr * ratio - gr - shift) * k;
+        b = b + shift + (b * ratio - b - shift) * k;
+      } else {
+        r += l2; gr += l2; b += l2;
+      }
+
+      // Curves: krzywa wspólna (RGB), potem osobne kanały.
+      r = lookup(curveR, lookup(master, r));
+      gr = lookup(curveG, lookup(master, gr));
+      b = lookup(curveB, lookup(master, b));
+
+      // Saturation
+      const y = 0.2126 * r + 0.7152 * gr + 0.0722 * b;
+      out[o] = clamp01(y + (r - y) * sat);
+      out[o + 1] = clamp01(y + (gr - y) * sat);
+      out[o + 2] = clamp01(y + (b - y) * sat);
+    };
+  }
+
+  // Tablica 3D LUT: n³ trójek RGB; czerwony zmienia się najszybciej (kolejność formatu .cube i tekstury 3D).
+  function buildLut(grade, n) {
+    const fn = compile(grade);
+    const lut = new Float32Array(n * n * n * 3);
+    let o = 0;
+    for (let b = 0; b < n; b++) {
+      for (let g = 0; g < n; g++) {
+        for (let r = 0; r < n; r++) {
+          fn(r / (n - 1), g / (n - 1), b / (n - 1), lut, o);
+          o += 3;
+        }
+      }
+    }
+    return lut;
+  }
+
+  function toCube(lut, n, title) {
+    const lines = [`TITLE "${String(title || 'HighlightPicker').replace(/"/g, '')}"`, `LUT_3D_SIZE ${n}`, 'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 1.0 1.0 1.0'];
+    for (let i = 0; i < lut.length; i += 3) lines.push(`${lut[i].toFixed(6)} ${lut[i + 1].toFixed(6)} ${lut[i + 2].toFixed(6)}`);
+    return lines.join('\n') + '\n';
+  }
+
+  return { KEYS, CHANNELS, LUT_SIZE: 33, neutral, normalize, normCurve, isNeutral, key, sampleCurve, compile, buildLut, toCube };
+});
