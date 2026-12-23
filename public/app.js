@@ -9,7 +9,8 @@ const uid = () => `s_${Date.now().toString(36)}${Math.random().toString(36).slic
 
 const SPEEDS = [0.25, 0.5, 1, 1.5, 2, 3, 4, 6, 8];
 const MIN_SCENE = 0.2;
-const RATING_HINTS = ['można pominąć', 'słabsza', 'dobra', 'bardzo dobra', 'świetna'];
+const DEFAULT_RATING = 3; // każda scena ma ocenę; tę dostaje nowa i nieoceniona
+const RATING_HINTS = ['można pominąć', 'słabsza', 'domyślna', 'bardzo dobra', 'świetna'];
 
 const video = $('#video');
 const timeline = $('#timeline');
@@ -220,7 +221,7 @@ function addScene(start, end, type, pointTime = null) {
   const scene = {
     id: uid(), file: f.name, start: r3(start), end: r3(end), type,
     pointTime: type === 'point' ? r3(pointTime) : null,
-    title: '', rating: 0, tags: [], notes: '', createdAt: new Date().toISOString(),
+    title: '', rating: DEFAULT_RATING, tags: [], notes: '', createdAt: new Date().toISOString(),
   };
   placeScene(scene);
   S.selected = scene.id;
@@ -262,18 +263,19 @@ function deleteScenes(scenes) {
 
 function setRating(scene, rating) {
   pushUndo();
-  scene.rating = scene.rating === rating ? 0 : rating;
+  scene.rating = scene.rating === rating ? DEFAULT_RATING : rating;
   changed();
-  if (scene.rating) flash('★'.repeat(scene.rating));
+  flash('★'.repeat(scene.rating));
 }
 
-// Ocena z klawiatury: ustawia dokładnie n (0 usuwa), także kilku scenom naraz.
+// Ocena z klawiatury: ustawia dokładnie n (0 przywraca domyślną), także kilku scenom naraz.
 function rateScenes(scenes, n) {
-  if (scenes.every((s) => (s.rating || 0) === n)) return;
+  n = n || DEFAULT_RATING;
+  if (scenes.every((s) => s.rating === n)) return;
   pushUndo();
   for (const s of scenes) s.rating = n;
   changed();
-  if (n) flash('★'.repeat(n));
+  flash('★'.repeat(n));
 }
 
 // Scena obowiązkowa: agent montujący film może ją skrócić, ale nie może jej pominąć.
@@ -1024,6 +1026,7 @@ async function openFolder(dir) {
   S.folder = data.folder;
   S.files = data.files;
   S.project = data.project;
+  for (const s of S.project.scenes) if (!s.rating) s.rating = DEFAULT_RATING;
   S.cur = null;
   S.selected = null;
   S.pendingIn = null;

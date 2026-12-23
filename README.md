@@ -26,7 +26,7 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | `←` / `→` | przewiń o 5 s (z `Shift` o 1 s) |
 | `,` / `.` | klatka wstecz / naprzód |
 | `↑` / `↓` | poprzedni / następny plik |
-| `1`–`5` | ocena zaznaczonej sceny (`0` usuwa) |
+| `1`–`5` | ocena zaznaczonej sceny (`0` przywraca domyślne 3) |
 | `Shift`+`1` | „!” — zaznaczona scena musi wejść do filmu (ponownie: cofa) |
 | `K` | ekran **Kolejność scen** (i powrót do cięcia) |
 | `Shift`+`Q` / `Shift`+`W` | przesuń początek / koniec zaznaczonej sceny do bieżącej chwili |
@@ -117,7 +117,7 @@ w oknie eksportu).
   wymiary po obrocie. Scena ma własne `video` tylko wtedy, gdy różni się od reszty. Liczbę kl/s i rozdzielczość gotowego
   filmu wybiera się dopiero przy montażu.
 - `mustInclude` (wykrzyknik `!` na karcie sceny) oznacza, że scena musi wejść do filmu: agent może ją skrócić, ale nie
-  pominąć. `rating` to wskazówka: 5 — świetna scena, 1 — można z niej zrezygnować, brak oceny — jak 3.
-- Puste pola (`title`, `mustInclude`, `rating`, `tags`, `notes`) są pomijane.
+  pominąć. `rating` to wskazówka: 5 — świetna scena, 3 — domyślna, 1 — można z niej zrezygnować.
+- Puste pola (`title`, `mustInclude`, `tags`, `notes`) są pomijane.
 - Scena bez wyciętego klipu (eksport bez zaznaczonego „Wytnij klipy”) ma zamiast `clip` pola `source`, `start` i `end`:
   ścieżkę nagrania i zakres w sekundach. Korekcja kolorów nie jest wtedy nałożona.
