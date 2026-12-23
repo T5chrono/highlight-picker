@@ -5,4 +5,7 @@ _highlights/
 # ostatnio otwarty folder (lokalne ustawienie, tworzone przez program)
 config.json
 
+# wspólna lista presetów z poprzednich wersji (teraz presety leżą w folderze z nagraniami)
+presets.json
+
 *.tmp

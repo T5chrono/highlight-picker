@@ -645,18 +645,10 @@ async function handle(req, res) {
       const dir = await resolveDir(body.dir);
       return sendJson(res, 200, await startExport(dir, body.clips !== false, body.prune !== false));
     }
+    // Wspólna lista z poprzednich wersji, tylko do odczytu: teraz presety leżą w project.json każdego folderu.
     case 'GET /api/presets': {
       const data = await readJson(PRESETS_FILE, { presets: [] });
       return sendJson(res, 200, { presets: Array.isArray(data.presets) ? data.presets : [] });
-    }
-    case 'PUT /api/presets': {
-      const body = await readBody(req);
-      if (!body || !Array.isArray(body.presets)) throw new HttpError(400, 'Nieprawidłowa lista presetów');
-      const presets = body.presets
-        .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim())
-        .map((p) => ({ id: p.id, name: p.name.trim().slice(0, 80), grade: Grade.normalize(p.grade), createdAt: p.createdAt || new Date().toISOString() }));
-      await writeJsonAtomic(PRESETS_FILE, { presets });
-      return sendJson(res, 200, { presets });
     }
     case 'GET /api/export/status':
       return sendJson(res, 200, jobStatus());

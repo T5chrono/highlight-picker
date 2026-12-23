@@ -1017,6 +1017,7 @@ async function openFolder(dir) {
   let data;
   try {
     data = await api(`/api/open?dir=${enc(dir)}`);
+    await Color.preparePresets(data.project);
   } catch (e) {
     setSaveStatus('');
     toast(e.message, true);

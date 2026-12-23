@@ -17,7 +17,8 @@ const Color = (function () {
 
   const C = {
     tab: 'scenes',
-    presets: [],
+    get presets() { return (S.project && S.project.presets) || []; },
+    set presets(list) { S.project.presets = list; },
     hold: false,        // przytrzymany podgląd oryginału
     channel: 'rgb',     // aktywny kanał krzywych
     editing: false,     // trwa przeciąganie suwaka (jedno cofnięcie na cały ruch)
@@ -166,13 +167,23 @@ const Color = (function () {
 
   // ---------- presety ----------
 
-  async function loadPresets() {
-    try { C.presets = (await api('/api/presets')).presets || []; } catch { C.presets = []; }
-    renderPresets();
-  }
-
-  function storePresets() {
-    api('/api/presets', { method: 'PUT', body: { presets: C.presets } }).catch((e) => toast(`Nie udało się zapisać presetów: ${e.message}`, true));
+  // Presety należą do folderu: leżą w jego project.json i nie widać ich w innych folderach.
+  // Starsze wersje trzymały jedną wspólną listę (presets.json). Folder, który nie ma jeszcze własnej, dostaje presety
+  // użyte w jego scenach; gdy na wspólnej liście już ich nie ma, odtwarzamy je z ustawień tych scen.
+  async function preparePresets(project) {
+    C.renaming = C.confirmDel = null;
+    if (Array.isArray(project.presets)) return;
+    const used = new Map();
+    for (const s of project.scenes) if (s.gradePreset && s.grade) used.set(s.gradePreset, [...(used.get(s.gradePreset) || []), s]);
+    let shared = [];
+    if (used.size) try { shared = (await api('/api/presets')).presets || []; } catch { /* zostają ustawienia ze scen */ }
+    project.presets = [...used].map(([id, scenes]) => {
+      const old = shared.find((p) => p.id === id);
+      if (old) return old;
+      const count = (g) => scenes.filter((s) => Grade.key(s.grade) === Grade.key(g)).length;
+      const typical = scenes.reduce((best, s) => (count(s.grade) > count(best.grade) ? s : best));
+      return { id, name: typical.gradePresetName || 'Preset', grade: Grade.normalize(typical.grade), createdAt: new Date().toISOString() };
+    });
   }
 
   function applyPreset(p) {
@@ -197,7 +208,6 @@ const Color = (function () {
     s.gradePreset = p.id;
     s.gradePresetName = p.name;
     input.value = '';
-    storePresets();
     renderPresets();
     save();
     toast(`Zapisano preset „${name}”.`);
@@ -218,7 +228,6 @@ const Color = (function () {
         else {
           p.name = name;
           for (const s of S.project.scenes) if (s.gradePreset === p.id) s.gradePresetName = name;
-          storePresets();
           save();
         }
       }
@@ -243,7 +252,7 @@ const Color = (function () {
     if (act === 'rename') return startRename(p, row);
     if (act === 'update') {
       p.grade = gradeOf(current());
-      storePresets();
+      save();
       renderPresets();
       return toast(`Zaktualizowano preset „${p.name}”.`);
     }
@@ -259,7 +268,6 @@ const Color = (function () {
       for (const s of S.project.scenes) {
         if (s.gradePreset === p.id) { delete s.gradePreset; delete s.gradePresetName; }
       }
-      storePresets();
       renderPresets();
       save();
       toast(`Usunięto preset „${p.name}”. Sceny, na które był nałożony, zachowują swoje ustawienia.`);
@@ -314,6 +322,30 @@ const Color = (function () {
     delete s.gradePresetName;
     touched();
     toast('Usunięto korekcję tej sceny. Ctrl+Z cofa.');
+  });
+
+  // Dobiera suwaki na podstawie klatki widocznej w odtwarzaczu (bez korekcji, więc wynik nie zależy od obecnej).
+  $('#cAuto').addEventListener('click', () => {
+    const s = current();
+    if (!s) return;
+    if (!S.cur || S.cur.name !== s.file) return toast('Najpierw otwórz plik tej sceny.');
+    if (video.readyState < 2 || video.seeking) return toast('Obraz jeszcze się wczytuje. Spróbuj za chwilę.');
+    let px;
+    try {
+      const canvas = document.createElement('canvas');
+      const scale = 160 / Math.max(video.videoWidth, video.videoHeight);
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    } catch { return toast('Nie udało się odczytać klatki.', true); }
+    pushUndo();
+    s.grade = Grade.auto(px, s.grade);
+    delete s.gradePreset;
+    delete s.gradePresetName;
+    touched();
+    flash('Auto');
   });
 
   const holdBtn = $('#cHold');
@@ -630,7 +662,6 @@ void main() {
   window.addEventListener('resize', () => { forceDraw = true; });
   new ResizeObserver(drawCurve).observe(curveCanvas); // także po zmianie szerokości panelu
 
-  loadPresets();
   requestAnimationFrame(loop);
 
   return {
@@ -638,6 +669,7 @@ void main() {
     hold,
     render,
     show: showScene,
+    preparePresets,
     open: () => setTab('color'),
     toggle: () => setTab(C.tab === 'color' ? 'scenes' : 'color'),
     get tab() { return C.tab; },

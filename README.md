@@ -65,12 +65,16 @@ sceny — przewiń do innej chwili i kliknij „Ustaw bieżącą”, jeśli woli
 - **Jasność:** Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Brilliance
 - **Curves:** krzywa wspólna RGB i osobne kanały R, G, B (klik dodaje punkt, dwuklik usuwa)
 
+**Auto** dobiera suwaki na podstawie klatki, którą właśnie widzisz: jasność, kontrast, balans bieli i nasycenie.
+To ostrożny punkt wyjścia do dalszych poprawek. Krzywe zostają bez zmian, a `Ctrl`+`Z` cofa.
+
 Każdy suwak ma zakres −100…100; dwuklik na nazwie zeruje. Przytrzymaj `B`, żeby zobaczyć obraz bez korekcji.
 Korekcję widać na żywo także podczas odtwarzania sceny.
 
 **Presety:** wpisz nazwę i kliknij „Zapisz preset”. W kolejnej scenie kliknij nazwę presetu, żeby nałożyć te same
 ustawienia. Preset można zmienić (`⟳` nadpisuje go bieżącymi ustawieniami), przemianować (`✎`) i usunąć (`✕`).
-Presety są wspólne dla wszystkich folderów — zapisują się w `presets.json` obok programu. Nałożenie presetu kopiuje
+Presety należą do folderu z nagraniami (zapisują się w jego `project.json`) i nie widać ich w innych folderach.
+Folder z poprzedniej wersji programu dostaje te presety, których używają jego sceny. Nałożenie presetu kopiuje
 wartości do sceny, więc późniejsza zmiana presetu nie zmienia już poprawionych scen.
 
 Przy eksporcie korekcja jest wypalana w klipie (ffmpeg, ta sama tablica LUT co w podglądzie). Jej ustawienia

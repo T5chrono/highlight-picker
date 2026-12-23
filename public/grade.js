@@ -192,11 +192,98 @@
     return lut;
   }
 
+  // ---------- Auto: wstępne ustawienia z jednej klatki ----------
+  // Celowo ostrożne: przesuwa obraz tylko częściowo w stronę wzorca (głębokie cienie, spokojne kolory),
+  // żeby noc została nocą, a mgła mgłą. Krzywe zostają bez zmian i nie wpływają na wynik: przyciemniająca krzywa
+  // to świadomy wygląd, więc Auto nie może jej równoważyć ekspozycją.
+
+  const LEVELS = [0.005, 0.05, 0.25, 0.5, 0.75, 0.95, 0.995]; // które percentyle jasności porównujemy
+  const WANTED = [0.01, 0.07, 0.23, 0.42, 0.64, 0.88, 0.97];  // jak wyglądają w dobrze naświetlonym ujęciu
+  const PULL = [0.7, 0.45, 0.3, 0.4, 0.3, 0.4, 0.55];         // jaką część drogi do wzorca przejść
+  const WEIGHT = [1, 1, 1.2, 2, 1.2, 1, 1];
+  const AUTO_RANGE = { exposure: [-45, 45], contrast: [-10, 25], highlights: [-45, 25], shadows: [-20, 35], whites: [-20, 35], blacks: [-35, 5] };
+
+  // Balans bieli z pikseli prawie szarych (chmury, asfalt, ściany). Gdy jest ich mało, zostawiamy go w spokoju:
+  // czerwone skały czy zachód słońca mają prawo być kolorowe.
+  function autoBalance(px) {
+    let r = 0, g = 0, b = 0, sum = 0, near = 0, all = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const R = px[i], G = px[i + 1], B = px[i + 2], max = Math.max(R, G, B), min = Math.min(R, G, B);
+      if (max < 40 || min > 247) continue;
+      all++;
+      const chroma = (max - min) / max;
+      if (chroma > 0.16) continue;
+      const w = (1 - chroma / 0.16) * max;
+      near++;
+      r += R * w; g += G * w; b += B * w; sum += w;
+    }
+    if (!all || near / all < 0.08 || !sum) return { temperature: 0, tint: 0 };
+    const mean = (r + g + b) / 3;
+    r /= mean; g /= mean; b /= mean;
+    const strength = 0.6 * Math.min(1, (near / all) / 0.25);
+    const limit = (v, m) => Math.round(Math.max(-m, Math.min(m, v * strength * 100)));
+    return { temperature: limit((b - r) / (0.28 * (r + b)), 15), tint: limit((g - (r + b) / 2) / (0.22 * g + 0.03 * (r + b)), 6) };
+  }
+
+  // px: piksele RGBA (0–255) nieskorygowanej klatki. Zwraca nową korekcję.
+  function auto(px, grade) {
+    const g = normalize({ curves: grade && grade.curves });
+    Object.assign(g, autoBalance(px));
+
+    const hist = new Float64Array(256);
+    let count = 0, chroma = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const R = px[i], G = px[i + 1], B = px[i + 2];
+      if (px[i + 3] === 0) continue;
+      hist[Math.min(255, Math.round(0.2126 * R + 0.7152 * G + 0.0722 * B))]++;
+      chroma += Math.max(R, G, B) - Math.min(R, G, B);
+      count++;
+    }
+    if (!count) return g;
+    const levels = LEVELS.map((q) => {
+      let acc = 0, i = 0;
+      while (i < 255 && (acc += hist[i]) < q * count) i++;
+      return i / 255;
+    });
+
+    // Ciemne ujęcia (noc, wnętrza) rozjaśniamy słabiej.
+    const dark = Math.min(1, Math.max(0.35, levels[5] / 0.6));
+    const wanted = levels.map((l, i) => l + (WANTED[i] - l) * PULL[i] * (WANTED[i] > l ? dark : 1));
+
+    const cost = () => {
+      const tone = toneTable(g), gain = Math.pow(2, ((g.exposure / 100) * 1.5) / 2.2);
+      let sum = 0;
+      levels.forEach((l, i) => { const d = lookup(tone, l * gain) - wanted[i]; sum += WEIGHT[i] * d * d; });
+      for (const k in AUTO_RANGE) sum += 0.04 * (g[k] / 100) * (g[k] / 100); // bez potrzeby nie ruszaj suwaka
+      return sum;
+    };
+    let best = cost();
+    for (const step of [16, 8, 4, 2, 1]) {
+      for (let moved = true, rounds = 0; moved && rounds < 12; rounds++) {
+        moved = false;
+        for (const k in AUTO_RANGE) {
+          for (const dir of [step, -step]) {
+            const old = g[k], next = old + dir;
+            if (next < AUTO_RANGE[k][0] || next > AUTO_RANGE[k][1]) continue;
+            g[k] = next;
+            const c = cost();
+            if (c < best - 1e-9) { best = c; moved = true; } else g[k] = old;
+          }
+        }
+      }
+    }
+
+    // Kolory: lekko ożyw wyblakłe, lekko uspokój przesycone.
+    const vivid = chroma / count / 255;
+    g.saturation = Math.round(Math.max(-8, Math.min(8, (0.17 - vivid) * 80)));
+    return g;
+  }
+
   function toCube(lut, n, title) {
     const lines = [`TITLE "${String(title || 'HighlightPicker').replace(/"/g, '')}"`, `LUT_3D_SIZE ${n}`, 'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 1.0 1.0 1.0'];
     for (let i = 0; i < lut.length; i += 3) lines.push(`${lut[i].toFixed(6)} ${lut[i + 1].toFixed(6)} ${lut[i + 2].toFixed(6)}`);
     return lines.join('\n') + '\n';
   }
 
-  return { KEYS, CHANNELS, LUT_SIZE: 33, neutral, normalize, normCurve, isNeutral, key, sampleCurve, compile, buildLut, toCube };
+  return { KEYS, CHANNELS, LUT_SIZE: 33, neutral, normalize, normCurve, isNeutral, key, sampleCurve, compile, buildLut, auto, toCube };
 });
