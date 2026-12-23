@@ -79,6 +79,7 @@ const Color = (function () {
   }
 
   function touched() {
+    Board.renderSoon();
     forceDraw = true;
     renderSliders();
     renderPresets();
@@ -626,7 +627,8 @@ void main() {
   }
   for (const ev of ['seeked', 'loadeddata']) video.addEventListener(ev, () => { frameDirty = true; updateHist(); });
   video.addEventListener('pause', updateHist);
-  window.addEventListener('resize', () => { forceDraw = true; drawCurve(); });
+  window.addEventListener('resize', () => { forceDraw = true; });
+  new ResizeObserver(drawCurve).observe(curveCanvas); // także po zmianie szerokości panelu
 
   loadPresets();
   requestAnimationFrame(loop);
@@ -635,6 +637,7 @@ void main() {
     sync,
     hold,
     render,
+    show: showScene,
     open: () => setTab('color'),
     toggle: () => setTab(C.tab === 'color' ? 'scenes' : 'color'),
     get tab() { return C.tab; },

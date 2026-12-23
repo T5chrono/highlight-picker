@@ -172,6 +172,19 @@ function placeScene(scene) {
   list.splice(at, 0, scene);
 }
 
+// Przenosi sceny (w ich obecnej kolejności) na miejsce at — indeks na liście sprzed przeniesienia.
+function moveScenes(ids, at) {
+  const list = S.project.scenes;
+  const moved = list.filter((s) => ids.has(s.id));
+  const rest = (part) => part.filter((s) => !ids.has(s.id));
+  const next = [...rest(list.slice(0, at)), ...moved, ...rest(list.slice(at))];
+  if (next.every((s, i) => s === list[i])) return;
+  pushUndo();
+  S.project.scenes = next;
+  S.project.manualOrder = true;
+  changed();
+}
+
 function pushUndo() {
   S.undo.push(JSON.stringify({ scenes: S.project.scenes, manualOrder: S.project.manualOrder }));
   if (S.undo.length > 100) S.undo.shift();
@@ -192,6 +205,7 @@ function changed(focus) {
   renderFiles();
   renderStats();
   Color.sync();
+  Board.render();
   save();
 }
 
@@ -229,14 +243,21 @@ function setSceneTime(scene, edge, t) {
   changed();
 }
 
-function deleteScene(id) {
-  const i = S.project.scenes.findIndex((s) => s.id === id);
-  if (i < 0) return;
+// Sceny, których dotyczy skrót klawiszowy: zaznaczona, a na ekranie kolejności wszystkie zaznaczone.
+function targetScenes() {
+  if (Board.on && Board.picked.length) return Board.picked;
+  const scene = sceneById(S.selected);
+  return scene ? [scene] : [];
+}
+
+function deleteScenes(scenes) {
+  if (!scenes.length) return;
   pushUndo();
-  S.project.scenes.splice(i, 1);
-  if (S.selected === id) S.selected = null;
+  S.project.scenes = S.project.scenes.filter((s) => !scenes.includes(s));
+  if (!sceneById(S.selected)) S.selected = null;
   changed();
-  toast('Usunięto scenę. Ctrl+Z cofa.');
+  const n = scenes.length;
+  toast(`Usunięto ${n === 1 ? 'scenę' : `${n} ${plural(n, 'scenę', 'sceny', 'scen')}`}. Ctrl+Z cofa.`);
 }
 
 function setRating(scene, rating) {
@@ -246,12 +267,22 @@ function setRating(scene, rating) {
   if (scene.rating) flash('★'.repeat(scene.rating));
 }
 
-// Scena obowiązkowa: agent montujący film może ją skrócić, ale nie może jej pominąć.
-function toggleMust(scene) {
+// Ocena z klawiatury: ustawia dokładnie n (0 usuwa), także kilku scenom naraz.
+function rateScenes(scenes, n) {
+  if (scenes.every((s) => (s.rating || 0) === n)) return;
   pushUndo();
-  if (scene.mustInclude) delete scene.mustInclude; else scene.mustInclude = true;
+  for (const s of scenes) s.rating = n;
   changed();
-  flash(scene.mustInclude ? '! Musi wejść do filmu' : 'Scena nieobowiązkowa');
+  if (n) flash('★'.repeat(n));
+}
+
+// Scena obowiązkowa: agent montujący film może ją skrócić, ale nie może jej pominąć.
+function toggleMust(scenes) {
+  const on = !scenes.every((s) => s.mustInclude);
+  pushUndo();
+  for (const s of scenes) if (on) s.mustInclude = true; else delete s.mustInclude;
+  changed();
+  flash(on ? '! Musi wejść do filmu' : 'Scena nieobowiązkowa');
 }
 
 function setSelected(id, scroll = false) {
@@ -261,6 +292,7 @@ function setSelected(id, scroll = false) {
   renderTimeline();
   if (scroll) scrollToSelected();
   Color.sync();
+  Board.selected(id);
 }
 
 function scrollToSelected() {
@@ -361,6 +393,7 @@ function showVideoMsg(html) {
 
 function rememberPosition() {
   if (!S.cur || !S.project || !video.currentSrc) return;
+  if (Board.on) return; // podgląd miniaturek nie zmienia miejsca, w którym skończyło się oglądanie nagrania
   const st = (S.project.fileState[S.cur.name] ||= {});
   const t = Math.round(video.currentTime * 10) / 10;
   st.lastTime = t;
@@ -386,7 +419,7 @@ function selectFile(name, time = null, play = false) {
   const saved = S.project.fileState[name]?.lastTime || 0;
   S.pendingSeek = time != null ? time : (saved < f.duration - 1 ? saved : 0);
   S.autoplay = play;
-  S.project.lastFile = name;
+  if (!Board.on) S.project.lastFile = name;
   showVideoMsg(f.error ? `Nie udało się odczytać pliku <b>${esc(name)}</b>.<br>${esc(f.error)}` : '');
   video.src = `/video?dir=${enc(S.folder)}&name=${enc(name)}`;
   video.defaultPlaybackRate = SPEEDS[S.speedIdx];
@@ -438,6 +471,7 @@ video.addEventListener('timeupdate', () => {
 });
 
 video.addEventListener('ended', () => {
+  if (S.playUntil != null && S.pendingIn == null) { S.playUntil = null; return; } // koniec podglądu sceny, a nie całego nagrania
   if (S.pendingIn != null) {
     const a = S.pendingIn;
     S.pendingIn = null;
@@ -579,7 +613,7 @@ function cardHtml(s, n, allTags) {
 
 function renderScenes(focus) {
   const list = S.project.scenes;
-  const shown = list.filter((s) => !S.onlyCurrent || (S.cur && s.file === S.cur.name));
+  const shown = list.filter((s) => !S.onlyCurrent || Board.on || (S.cur && s.file === S.cur.name));
   const scroll = sceneList.scrollTop;
   $('#chronoBtn').hidden = !S.project.manualOrder;
   if (!shown.length) {
@@ -627,9 +661,9 @@ sceneList.addEventListener('click', (e) => {
   if (!t) return;
   setSelected(scene.id);
   if (t.classList.contains('jump')) return playScene(scene);
-  if (t.classList.contains('del')) return deleteScene(scene.id);
+  if (t.classList.contains('del')) return deleteScenes([scene]);
   if (t.classList.contains('tocolor')) { setSelected(scene.id); return Color.open(); }
-  if (t.classList.contains('must')) return toggleMust(scene);
+  if (t.classList.contains('must')) return toggleMust([scene]);
   if (t.dataset.star) return setRating(scene, Number(t.dataset.star));
   if (t.dataset.set) {
     if (!S.cur || scene.file !== S.cur.name) return toast('Ta scena pochodzi z innego pliku — najpierw ją otwórz.');
@@ -654,6 +688,7 @@ sceneList.addEventListener('input', (e) => {
   const text = summaryText(scene);
   sum.textContent = text;
   sum.hidden = !text;
+  Board.render();
   save();
 });
 
@@ -709,6 +744,7 @@ sceneList.addEventListener('dragstart', (e) => {
 sceneList.addEventListener('dragover', (e) => {
   if (!dragId) return;
   e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
   clearDrop();
   const card = e.target.closest('.scene');
   if (!card || card.dataset.id === dragId) return;
@@ -720,13 +756,8 @@ sceneList.addEventListener('drop', (e) => {
   e.preventDefault();
   const target = sceneList.querySelector('.drop-before, .drop-after');
   if (dragId && target) {
-    const after = target.classList.contains('drop-after');
-    pushUndo();
-    const list = S.project.scenes;
-    const [moved] = list.splice(list.findIndex((s) => s.id === dragId), 1);
-    list.splice(list.findIndex((s) => s.id === target.dataset.id) + (after ? 1 : 0), 0, moved);
-    S.project.manualOrder = true;
-    changed();
+    const at = S.project.scenes.findIndex((s) => s.id === target.dataset.id);
+    moveScenes(new Set([dragId]), at + (target.classList.contains('drop-after') ? 1 : 0));
   }
 });
 
@@ -868,22 +899,20 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && e.code === 'KeyZ') { e.preventDefault(); return undo(); }
+  if (Board.on && Board.key(e)) return e.preventDefault();
   if (e.ctrlKey || e.altKey || e.metaKey || !S.project) return;
   if (e.key === '?') return $('#helpDlg').showModal();
 
   if (e.shiftKey && e.code === 'Digit1') {
-    const scene = sceneById(S.selected);
+    const scenes = targetScenes();
     e.preventDefault();
-    return scene ? toggleMust(scene) : toast('Najpierw zaznacz scenę, która musi wejść do filmu.');
+    return scenes.length ? toggleMust(scenes) : toast('Najpierw zaznacz scenę, która musi wejść do filmu.');
   }
 
   const digit = /^(?:Digit|Numpad)([0-5])$/.exec(e.code);
   if (digit) {
-    const scene = sceneById(S.selected);
-    if (!scene) return toast('Najpierw zaznacz scenę, którą chcesz ocenić.');
-    const n = Number(digit[1]);
-    if (n === 0 ? scene.rating : scene.rating !== n) setRating(scene, n === 0 ? scene.rating : n);
-    return;
+    const scenes = targetScenes();
+    return scenes.length ? rateScenes(scenes, Number(digit[1])) : toast('Najpierw zaznacz scenę, którą chcesz ocenić.');
   }
 
   const fps = S.cur ? S.cur.fps || 30 : 30;
@@ -897,6 +926,7 @@ document.addEventListener('keydown', (e) => {
     KeyD: () => setSpeed(S.speedIdx + 1),
     KeyM: toggleMute,
     KeyC: () => Color.toggle(),
+    KeyK: () => Board.toggle(),
     KeyB: () => Color.hold(true),
     ArrowLeft: () => { S.playUntil = null; seek(now() - (e.shiftKey ? 1 : 5)); },
     ArrowRight: () => { S.playUntil = null; seek(now() + (e.shiftKey ? 1 : 5)); },
@@ -904,8 +934,8 @@ document.addEventListener('keydown', (e) => {
     Period: () => { video.pause(); seek(now() + 1 / fps); },
     ArrowUp: () => stepFile(-1),
     ArrowDown: () => stepFile(1),
-    Delete: () => { if (S.selected) deleteScene(S.selected); },
-    Backspace: () => { if (S.selected) deleteScene(S.selected); },
+    Delete: () => deleteScenes(targetScenes()),
+    Backspace: () => deleteScenes(targetScenes()),
     Escape: cancelPending,
     Enter: () => {
       const input = sceneList.querySelector('.scene.selected .title');
@@ -990,6 +1020,7 @@ async function openFolder(dir) {
     toast(e.message, true);
     return;
   }
+  Board.reset();
   S.folder = data.folder;
   S.files = data.files;
   S.project = data.project;
@@ -1012,6 +1043,7 @@ async function openFolder(dir) {
   renderFiles();
   renderTimeline();
   Color.sync();
+  Board.render();
   const first = fileByName(S.project.lastFile) || S.files[0];
   if (first) selectFile(first.name);
   else showVideoMsg('W tym folderze nie ma plików wideo (MP4, MOV, MKV, WEBM).');
@@ -1109,7 +1141,8 @@ $('#exportCopy').addEventListener('click', async () => {
 
 // ---------- start ----------
 
-(async function init() {
+// Dopiero po wczytaniu wszystkich skryptów: openFolder korzysta z Color i Board.
+document.addEventListener('DOMContentLoaded', async () => {
   requestAnimationFrame(tick);
   try {
     const st = await api('/api/state');
@@ -1118,4 +1151,4 @@ $('#exportCopy').addEventListener('click', async () => {
   } catch (e) {
     toast(`Nie udało się połączyć z serwerem: ${e.message}`, true);
   }
-})();
+});

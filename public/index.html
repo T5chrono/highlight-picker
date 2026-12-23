@@ -16,6 +16,7 @@
     <div class="spacer"></div>
     <div id="stats" class="stats"></div>
     <div id="saveStatus" class="save-status"></div>
+    <button id="boardBtn" class="btn" title="Miniaturki wszystkich scen: układanie, zaznaczanie, oceny (K)"><span id="boardBtnText">Kolejność scen</span> <kbd>K</kbd></button>
     <button id="helpBtn" class="btn ghost">Skróty <kbd>?</kbd></button>
     <button id="exportBtn" class="btn primary">Eksportuj sceny</button>
   </header>
@@ -28,6 +29,19 @@
       </div>
       <div id="fileList" class="file-list"></div>
     </aside>
+
+    <section id="board" class="board" hidden>
+      <div class="panel-head">
+        <h2>Kolejność scen</h2>
+        <span id="boardInfo" class="muted"></span>
+      </div>
+      <div id="boardScroll" class="board-scroll">
+        <div id="boardEmpty" class="empty" hidden>Nie ma jeszcze żadnych scen. Wróć do cięcia (<kbd>K</kbd>) i zaznacz pierwszą.</div>
+        <div id="boardGrid" class="board-grid"></div>
+        <div id="boardDrop" class="board-drop" hidden></div>
+      </div>
+      <div id="boardGhost" class="board-ghost"></div>
+    </section>
 
     <section class="player">
       <div class="stage">
@@ -141,6 +155,9 @@
         </div>
       </div>
     </aside>
+
+    <div id="splitSide" class="split split-side" title="Przeciągnij, aby zmienić szerokość panelu. Dwuklik przywraca domyślną."></div>
+    <div id="splitStage" class="split split-stage" title="Przeciągnij, aby zmienić wysokość odtwarzacza. Dwuklik przywraca domyślną."></div>
   </main>
 
   <div id="toast" class="toast" hidden></div>
@@ -196,6 +213,7 @@
       <div><kbd>M</kbd><span>wycisz / włącz dźwięk</span></div>
       <div><kbd>1</kbd>–<kbd>5</kbd><span>ocena zaznaczonej sceny (<kbd>0</kbd> usuwa ocenę)</span></div>
       <div><kbd>Shift</kbd>+<kbd>1</kbd><span>„!” — zaznaczona scena musi wejść do filmu</span></div>
+      <div><kbd>K</kbd><span>kolejność scen: miniaturki, przeciąganie, zaznaczanie kilku (<kbd>Ctrl</kbd> / <kbd>Shift</kbd> + klik, <kbd>Ctrl</kbd>+<kbd>A</kbd>)</span></div>
       <div><kbd>Shift</kbd>+<kbd>Q</kbd> / <kbd>W</kbd><span>przesuń początek / koniec zaznaczonej sceny do bieżącej chwili</span></div>
       <div><kbd>Enter</kbd><span>wpisz tytuł zaznaczonej sceny</span></div>
       <div><kbd>C</kbd><span>korekcja kolorów zaznaczonej sceny (i powrót do listy)</span></div>
@@ -210,5 +228,6 @@
   <script src="grade.js"></script>
   <script src="app.js"></script>
   <script src="color.js"></script>
+  <script src="board.js"></script>
 </body>
 </html>

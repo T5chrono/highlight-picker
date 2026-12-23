@@ -5,6 +5,7 @@
 const http = require('http');
 const fs = require('fs');
 const fsp = fs.promises;
+const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const crypto = require('crypto');
@@ -17,6 +18,7 @@ const PUBLIC = path.join(ROOT, 'public');
 const CONFIG_FILE = path.join(ROOT, 'config.json');
 const PRESETS_FILE = path.join(ROOT, 'presets.json');
 const PICKER_FILE = path.join(ROOT, 'pick-folder.ps1');
+const THUMB_DIR = path.join(os.tmpdir(), 'HighlightPicker-miniaturki');
 const OUT_DIR = '_highlights';
 const APP_DIR = '_app'; // podfolder _highlights na pliki robocze programu
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm']);
@@ -34,9 +36,9 @@ class HttpError extends Error {
 
 const fwd = (p) => p.replace(/\\/g, '/');
 
-function run(cmd, args) {
+function run(cmd, args, options = {}) {
   return new Promise((resolve, reject) => {
-    execFile(cmd, args, { maxBuffer: 32 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFile(cmd, args, { maxBuffer: 32 * 1024 * 1024, windowsHide: true, ...options }, (err, stdout, stderr) => {
       if (err) reject(Object.assign(err, { stderr })); else resolve(stdout);
     });
   });
@@ -427,6 +429,56 @@ async function startExport(dir, withClips, prune) {
   return jobStatus();
 }
 
+// ---------- miniaturki scen ----------
+// Jedna klatka nagrania z korekcją kolorów sceny. Leżą w folderze tymczasowym systemu, nie obok nagrań.
+
+const THUMB_LIMIT = 4; // klatka z 4K HEVC to ok. 1–2 s pracy procesora
+const thumbJobs = new Map();
+const thumbQueue = [];
+let thumbsRunning = 0;
+
+async function thumbSlot(fn) {
+  if (thumbsRunning >= THUMB_LIMIT) await new Promise((next) => thumbQueue.push(next)); else thumbsRunning++;
+  try { return await fn(); } finally {
+    const next = thumbQueue.shift(); // zwolnione miejsce przechodzi od razu na następną miniaturkę
+    if (next) next(); else thumbsRunning--;
+  }
+}
+
+async function thumbnail(file, time, grade, isGone) {
+  let st;
+  try { st = await fsp.stat(file); } catch { throw new HttpError(404, 'Nie znaleziono pliku wideo'); }
+  // Ta sama klatka, od której zaczyna się wycięty klip (jak w clipFrames), 1 ms zapasu na zaokrąglenia.
+  const info = await probe(file);
+  const fps = rateValue(info.rate) || 30;
+  time = Math.max(0, Math.floor((time + 0.0006) * fps) / fps - 0.001);
+  const hash = gradeHash({ grade });
+  const key = crypto.createHash('sha1').update([file, st.size, st.mtimeMs, time.toFixed(3), hash].join('|')).digest('hex');
+  const out = path.join(THUMB_DIR, `${key}.jpg`);
+  if (fs.existsSync(out)) return out;
+  if (!thumbJobs.has(key)) {
+    thumbJobs.set(key, thumbSlot(async () => {
+      if (isGone()) throw new HttpError(499, 'Przerwano');
+      const matrix = colorMatrix(info);
+      await fsp.mkdir(THUMB_DIR, { recursive: true });
+      const partial = `${key}.partial.jpg`, lut = `${key}.cube`;
+      const size = `480:270:force_original_aspect_ratio=decrease:in_color_matrix=${matrix}`;
+      const jpeg = 'out_color_matrix=bt601:out_range=full';
+      const filters = hash ? `scale=${size},format=gbrp,lut3d=file=${lut}:interp=trilinear,scale=${jpeg}` : `scale=${size}:${jpeg}`;
+      try {
+        if (hash) await fsp.writeFile(path.join(THUMB_DIR, lut), Grade.toCube(Grade.buildLut(grade, Grade.LUT_SIZE), Grade.LUT_SIZE));
+        await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', time.toFixed(3), '-i', file,
+          '-map', '0:v:0', '-frames:v', '1', '-vf', `${filters},format=yuvj420p`, '-q:v', '4', partial], { cwd: THUMB_DIR });
+        await fsp.rename(path.join(THUMB_DIR, partial), out);
+      } finally {
+        if (hash) await fsp.rm(path.join(THUMB_DIR, lut), { force: true });
+      }
+    }).finally(() => thumbJobs.delete(key)));
+  }
+  await thumbJobs.get(key);
+  return out;
+}
+
 // ---------- HTTP ----------
 
 function sendJson(res, status, data) {
@@ -577,6 +629,16 @@ async function handle(req, res) {
     case 'HEAD /video': {
       const dir = await resolveDir(q.get('dir'));
       return serveVideo(req, res, path.join(dir, safeVideoName(q.get('name'))));
+    }
+    case 'GET /api/thumb': {
+      const dir = await resolveDir(q.get('dir'));
+      const file = path.join(dir, safeVideoName(q.get('name')));
+      const time = Math.max(0, Number(q.get('t')) || 0);
+      let grade = null;
+      try { grade = q.get('grade') ? Grade.normalize(JSON.parse(q.get('grade'))) : null; } catch { throw new HttpError(400, 'Nieprawidłowa korekcja kolorów'); }
+      const jpg = await fsp.readFile(await thumbnail(file, time, grade, () => res.destroyed));
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpg.length, 'Cache-Control': 'private, max-age=3600' });
+      return res.end(jpg);
     }
     case 'POST /api/export': {
       const body = await readBody(req);

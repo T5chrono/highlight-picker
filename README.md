@@ -28,6 +28,7 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | `↑` / `↓` | poprzedni / następny plik |
 | `1`–`5` | ocena zaznaczonej sceny (`0` usuwa) |
 | `Shift`+`1` | „!” — zaznaczona scena musi wejść do filmu (ponownie: cofa) |
+| `K` | ekran **Kolejność scen** (i powrót do cięcia) |
 | `Shift`+`Q` / `Shift`+`W` | przesuń początek / koniec zaznaczonej sceny do bieżącej chwili |
 | `Enter` | wpisz tytuł zaznaczonej sceny |
 | `Delete` | usuń zaznaczoną scenę |
@@ -37,10 +38,23 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | `B` | przytrzymaj: obraz bez korekcji |
 
 3. Na liście scen po prawej uzupełnij tytuł, ocenę, tagi i wskazówki montażowe. Krawędzie zaznaczonej sceny
-   można przeciągać na osi czasu. Sceny są ułożone chronologicznie; przeciągnij za uchwyt `⋮⋮`, żeby ułożyć
-   własną kolejność.
-4. Opcjonalnie popraw kolory scen w zakładce **Kolory** (patrz niżej).
-5. Kliknij **Eksportuj sceny**.
+   można przeciągać na osi czasu.
+4. Naciśnij `K` i ułóż sceny na ekranie **Kolejność scen** (patrz niżej). Na początku są ułożone według nazw plików.
+5. Opcjonalnie popraw kolory scen w zakładce **Kolory** (patrz niżej).
+6. Kliknij **Eksportuj sceny**.
+
+## Kolejność scen
+
+Każda scena ma miniaturkę ze swojej pierwszej klatki, z korekcją kolorów. Przeciągnij ją w nowe miejsce.
+
+- **Kilka scen naraz:** `Ctrl` + klik dodaje scenę do zaznaczenia, `Shift` + klik zaznacza zakres, `Ctrl`+`A` wszystkie.
+  Przeciągnięcie jednej z nich przenosi całą grupę. Klawisze `0`–`5`, `Shift`+`1` i `Delete` działają na wszystkie.
+- **Szczegóły:** panel po prawej pokazuje zaznaczoną scenę — opis, tagi, wskazówki, czasy i kolory, tak jak przy cięciu.
+- **Rozmiar paneli:** przeciągnij uchwyt na lewej krawędzi panelu (szerokość) albo pod odtwarzaczem (wysokość).
+  Dwuklik na uchwycie przywraca domyślny rozmiar. W szerokim panelu krzywe stają obok suwaków kolorów.
+- **Podgląd:** dwuklik albo `Spacja` odtwarza scenę w małym odtwarzaczu. Strzałki przechodzą między scenami.
+
+Miniaturki powstają przy pierwszym otwarciu (ok. 1–2 s na scenę) i leżą w folderze tymczasowym systemu.
 
 ## Korekcja kolorów
 
