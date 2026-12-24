@@ -252,6 +252,11 @@ textarea.notes { min-height: 72px; resize: vertical; line-height: 1.4; }
 .b-dur { position: absolute; right: 6px; bottom: 6px; padding: 1px 6px; background: rgba(0, 0, 0, .72); border-radius: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .b-play { position: absolute; left: 6px; bottom: 6px; width: 30px; height: 30px; padding: 0 0 0 2px; font-size: 12px; background: rgba(0, 0, 0, .65); border: 1px solid rgba(255, 255, 255, .4); border-radius: 50%; color: #fff; cursor: pointer; opacity: 0; }
 .b-card:hover .b-play, .b-play:focus-visible { opacity: 1; }
+.b-copy { position: absolute; right: 6px; top: 50%; width: 28px; height: 28px; margin-top: -14px; padding: 0; font-size: 13px; background: rgba(0, 0, 0, .6); border: 1px solid rgba(255, 255, 255, .35); border-radius: 50%; color: #fff; cursor: pointer; opacity: .55; }
+.b-card:hover .b-copy { opacity: 1; }
+.b-copy:hover, .b-copy:focus-visible { opacity: 1; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.b-card.copied { animation: copied .9s ease-out; }
+@keyframes copied { from { box-shadow: 0 0 0 4px var(--accent); } to { box-shadow: 0 0 0 0 transparent; } }
 .b-info { padding: 6px 8px 8px; }
 .b-row { display: flex; align-items: center; gap: 8px; }
 .b-row .stars { margin-left: auto; }

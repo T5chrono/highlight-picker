@@ -82,7 +82,8 @@ const Board = (function () {
     card.dataset.id = s.id;
     card.draggable = true;
     card.innerHTML = `<div class="b-thumb waiting"><img alt=""><span class="b-dur"></span>
-        <button class="b-play" title="Odtwórz tę scenę (dwuklik albo Spacja)">▶</button></div>
+        <button class="b-play" title="Odtwórz tę scenę (dwuklik albo Spacja)">▶</button>
+        <button class="b-copy">➜</button></div>
       <div class="b-info"></div>`;
     cards.set(s.id, card);
     return card;
@@ -103,6 +104,9 @@ const Board = (function () {
       if (card.dataset.html !== html) { info.innerHTML = html; card.dataset.html = html; }
       card.querySelector('.b-dur').textContent = `${(s.end - s.start).toFixed(1)} s`;
       card.title = `${s.file} · ${fmt(s.start)} – ${fmt(s.end)}`;
+      const copy = card.querySelector('.b-copy');
+      copy.hidden = i === list.length - 1;
+      copy.title = `Skopiuj tytuł, tagi, wskazówki, ocenę, „!” i kolory do sceny ${i + 2}`;
       wantThumb(card.querySelector('img'), s);
     });
     renderPicked();
@@ -194,6 +198,7 @@ const Board = (function () {
     const s = sceneById(id);
     const btn = e.target.closest('button');
     if (btn && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+      if (btn.classList.contains('b-copy')) return copyToNext(s); // bez zmiany zaznaczenia
       if (B.picked.has(id)) { S.selected = id; afterPick(); } else { B.anchor = id; pick([id], id); }
       if (btn.dataset.star) return setRating(s, Number(btn.dataset.star));
       if (btn.classList.contains('must')) return toggleMust([s]);
@@ -211,6 +216,37 @@ const Board = (function () {
     const card = e.target.closest('.b-card');
     if (card && !e.target.closest('button')) play(sceneById(card.dataset.id));
   });
+
+  // ---------- kopiowanie ustawień na następną scenę ----------
+  // Kopiujemy to, co scena ma: puste pola nie kasują tego, co wpisano w następnej. Plik, czasy i klatka wzorcowa
+  // zostają, bo należą do konkretnego ujęcia.
+
+  function settingsOf(s) {
+    const out = { rating: s.rating };
+    if (s.title) out.title = s.title;
+    if (s.tags.length) out.tags = s.tags;
+    if (s.notes) out.notes = s.notes;
+    if (s.mustInclude) out.mustInclude = true;
+    if (!Grade.isNeutral(s.grade)) Object.assign(out, { grade: s.grade, gradePreset: s.gradePreset, gradePresetName: s.gradePresetName });
+    return structuredClone(out);
+  }
+
+  function copyToNext(from) {
+    const list = scenes();
+    const n = list.indexOf(from) + 1;
+    const to = list[n];
+    if (!to) return;
+    const settings = settingsOf(from);
+    if (Object.keys(settings).every((k) => JSON.stringify(settings[k]) === JSON.stringify(to[k]))) return toast(`Scena ${n + 1} ma już te ustawienia.`);
+    pushUndo();
+    Object.assign(to, settings);
+    changed();
+    const card = cards.get(to.id);
+    card.scrollIntoView({ block: 'nearest' });
+    card.classList.add('copied');
+    setTimeout(() => card.classList.remove('copied'), 900);
+    toast(`Skopiowano ustawienia sceny ${n} na scenę ${n + 1}. Ctrl+Z cofa.`);
+  }
 
   // ---------- przeciąganie ----------
 

@@ -49,6 +49,8 @@ Każda scena ma miniaturkę ze swojej pierwszej klatki, z korekcją kolorów. Pr
 
 - **Kilka scen naraz:** `Ctrl` + klik dodaje scenę do zaznaczenia, `Shift` + klik zaznacza zakres, `Ctrl`+`A` wszystkie.
   Przeciągnięcie jednej z nich przenosi całą grupę. Klawisze `0`–`5`, `Shift`+`1` i `Delete` działają na wszystkie.
+- **Podobne sceny:** strzałka `➜` na miniaturce kopiuje tytuł, tagi, wskazówki, ocenę, `!` i kolory na następną scenę.
+  Puste pola niczego tam nie kasują, a `Ctrl`+`Z` cofa.
 - **Szczegóły:** panel po prawej pokazuje zaznaczoną scenę — opis, tagi, wskazówki, czasy i kolory, tak jak przy cięciu.
 - **Rozmiar paneli:** przeciągnij uchwyt na lewej krawędzi panelu (szerokość) albo pod odtwarzaczem (wysokość).
   Dwuklik na uchwycie przywraca domyślny rozmiar. W szerokim panelu krzywe stają obok suwaków kolorów.
