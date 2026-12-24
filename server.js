@@ -113,7 +113,7 @@ async function probe(file) {
   if (probeCache.has(key)) return probeCache.get(key);
   const info = {
     name: path.basename(file), size: st.size, duration: 0, width: 0, height: 0, fps: 30, rate: '30/1', frames: 0,
-    codec: '', colorSpace: '', hasAudio: false, recordedAt: new Date(st.mtimeMs).toISOString(), error: null,
+    codec: '', colorSpace: '', hdr: false, hlg: false, uneven: false, startTime: 0, hasAudio: false, recordedAt: new Date(st.mtimeMs).toISOString(), error: null,
   };
   try {
     const j = JSON.parse(await run('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', file]));
@@ -127,8 +127,12 @@ async function probe(file) {
     info.height = (sideways ? v.width : v.height) || 0;
     info.codec = v.codec_name || '';
     info.colorSpace = v.color_space || '';
+    info.hlg = v.color_transfer === 'arib-std-b67'; // HDR z telefonu
+    info.hdr = info.hlg || v.color_transfer === 'smpte2084';
+    info.startTime = Number(j.format && j.format.start_time) || 0;
     info.hasAudio = (j.streams || []).some((s) => s.codec_type === 'audio');
     info.rate = pickRate(v.avg_frame_rate, v.r_frame_rate) || info.rate;
+    info.uneven = rateValue(v.avg_frame_rate) !== rateValue(info.rate); // telefon: klatki nie leżą równo co 1/fps
     info.fps = Math.round(rateValue(info.rate) * 1000) / 1000;
     info.frames = Math.round((Number(v.duration) || 0) * rateValue(info.rate));
     const created = j.format && j.format.tags && j.format.tags.creation_time;
@@ -190,6 +194,39 @@ async function loadProject(dir) {
   return { ...d, ...p, settings: { ...d.settings, ...(p.settings || {}) }, fileState: p.fileState || {} };
 }
 
+// Czy nagrania HLG (HDR z telefonu) przeliczać na zwykły obraz SDR, taki jak w odtwarzaczu. Projekty, w których
+// korygowano już kolory takich nagrań, zostają przy starym sposobie: te korekcje ustawiano na bladym, surowym obrazie.
+// Wynik zapisuje się w project.json, więc raz wybrany sposób obowiązuje w całym folderze.
+function setHlgMode(project, files) {
+  if (typeof project.settings.hlgToSdr === 'boolean') return;
+  const hlg = new Set(files.filter((f) => f.hlg).map((f) => f.name));
+  project.settings.hlgToSdr = !project.scenes.some((s) => hlg.has(s.file) && !Grade.isNeutral(s.grade));
+}
+
+// Zapisuje tablicę HLG → SDR w podanym folderze (raz na uruchomienie programu) i zwraca jej nazwę.
+// Miniaturki powstają po kilka naraz, więc wszystkie czekają na ten sam zapis.
+const HLG_LUT = 'hlg-sdr.cube';
+const hlgLutReady = new Set();
+const hlgLutJobs = new Map();
+async function hlgLut(dir) {
+  const file = path.join(dir, HLG_LUT);
+  if (!hlgLutJobs.has(dir)) {
+    if (hlgLutReady.has(dir) && fs.existsSync(file)) return HLG_LUT;
+    const n = Grade.HLG_LUT_SIZE;
+    hlgLutJobs.set(dir, writeTextAtomic(file, Grade.toCube(Grade.buildHlgLut(n), n, 'HLG do SDR'))
+      .then(() => hlgLutReady.add(dir)).finally(() => hlgLutJobs.delete(dir)));
+  }
+  await hlgLutJobs.get(dir);
+  return HLG_LUT;
+}
+
+// Filtry ffmpeg z obrazu źródła do RGB po korekcji. Bez korekcji i bez przeliczania HLG: null.
+function colorFilters(file, toSdr, lutFile, size = '') {
+  if (!toSdr && !lutFile) return null;
+  const luts = [toSdr && `lut3d=file=${HLG_LUT}:interp=tetrahedral`, lutFile && `lut3d=file=${lutFile}:interp=trilinear`].filter(Boolean);
+  return `scale=${size}in_color_matrix=${colorMatrix(file)},format=${toSdr ? 'gbrp10le' : 'gbrp'},${luts.join(',')}`;
+}
+
 // ---------- export ----------
 
 let encoderPromise = null;
@@ -231,16 +268,20 @@ function clipFrames(scene, file) {
   return { start, end, fps };
 }
 
+// _sdr: nagranie HLG przeliczone na zwykły obraz.
+// _v2: klipy, które starsza wersja programu zapisywała z błędem (podwójna pierwsza klatka przy nierównych odstępach
+// klatek, etykieta HDR na gotowym obrazie po korekcji). Inna nazwa sprawia, że kolejny eksport zakoduje je od nowa.
 function clipName(scene, file) {
   const base = path.basename(scene.file, path.extname(scene.file));
   const num = (n) => String(n).padStart(6, '0');
   const { start, end } = clipFrames(scene, file);
   const hash = gradeHash(scene);
-  return `${base}_f${num(start)}-${num(end)}${hash ? `_g${hash}` : ''}.mp4`;
+  const fixed = file.toSdr ? '_sdr' : file.uneven || (hash && file.hdr) ? '_v2' : '';
+  return `${base}_f${num(start)}-${num(end)}${hash ? `_g${hash}` : ''}${fixed}.mp4`;
 }
 
 // Obecne nazwy (numery klatek, _f…) i te ze starszych wersji (milisekundy), żeby stare klipy też były sprzątane.
-const CLIP_PATTERN = /_(?:\d{7}-\d{7}|f\d{6,}-\d{6,})(_g[0-9a-f]{8})?\.mp4$/;
+const CLIP_PATTERN = /_(?:\d{7}-\d{7}|f\d{6,}-\d{6,})(_g[0-9a-f]{8})?(_v\d+|_sdr)?\.mp4$/;
 
 // Macierz YUV→RGB źródła. Gdy plik jej nie podaje, przyjmujemy to samo co przeglądarka: BT.709 dla HD, BT.601 dla SD.
 function colorMatrix(file) {
@@ -256,23 +297,46 @@ function targetMbps(file) {
   return Math.max(8, Math.round(45 * pixels * (file.fps > 40 ? 1.5 : 1)));
 }
 
+// Rzeczywisty czas pierwszej klatki od chwili `from` (w sekundach od początku nagrania). W nagraniu z telefonu klatki
+// leżą obok równej siatki 1/fps. Gdyby klip zaczynał się na siatce, a klatka wypadała ponad pół odstępu dalej, ffmpeg
+// wypełniłby lukę jej kopią i klip miałby pierwszą klatkę dwa razy.
+async function firstFrameTime(src, file, from) {
+  const t = from + file.startTime;
+  // Koniec okna podany wprost: przy zapisie „%+1” ffprobe liczy go od wcześniejszej klatki kluczowej.
+  const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${t.toFixed(6)}%${(t + 1).toFixed(6)}`,
+    '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', src]);
+  const times = out.split(/[\s,]+/).filter(Boolean).map(Number).filter((x) => x >= t);
+  return times.length ? Math.min(...times) - file.startTime : null;
+}
+
 // lutFile: nazwa pliku .cube w folderze lutsDir (ffmpeg startuje w tym folderze, więc ścieżka w filtrze
 // nie wymaga ucieczek dla dwukropka i ukośników Windows) albo null dla sceny bez korekcji.
-function encodeClip(job, src, scene, file, out, lutsDir, lutFile) {
+async function encodeClip(job, src, scene, file, out, lutsDir, lutFile) {
+  // Start 1 ms przed klatką i koniec 1 ms przed następną: zaokrąglenia nie zgubią ani nie dodadzą klatki.
+  const { start, end, fps } = clipFrames(scene, file);
+  let from = Math.max(0, start / fps - 0.001);
+  if (file.uneven) {
+    const first = await firstFrameTime(src, file, from);
+    if (first !== null) from = Math.max(0, first - 0.001);
+  }
+  if (job.cancelled) throw new Error('Anulowano');
   return new Promise((resolve, reject) => {
-    // Start 1 ms przed klatką i koniec 1 ms przed następną: zaokrąglenia nie zgubią ani nie dodadzą klatki.
-    const { start, end, fps } = clipFrames(scene, file);
-    const from = Math.max(0, start / fps - 0.001);
     const dur = (end - start) / fps - 0.002;
     const mbps = targetMbps(file);
-    const filters = lutFile
-      ? `scale=in_color_matrix=${colorMatrix(file)},format=gbrp,lut3d=file=${lutFile}:interp=trilinear,scale=out_color_matrix=bt709:out_range=limited,format=yuv420p`
-      : 'scale=out_range=limited,format=yuv420p';
+    const pad = file.uneven ? ',tpad=stop=1:stop_mode=clone' : '';
+    // Po korekcji albo przeliczeniu HLG klip jest gotowym obrazem SDR (tym samym co w podglądzie) z etykietami BT.709. Etykiety HDR
+    // przepisane ze źródła kazałyby odtwarzaczom i programom do montażu przeliczyć kolory jeszcze raz.
+    // W pozostałych klipach obraz i etykiety zostają takie jak w nagraniu.
+    // tpad: gdy nagranie kończy się tuż przed końcem sceny, ostatnia klatka dopełnia klip do pełnej długości.
+    const colors = colorFilters(file, file.toSdr, lutFile);
+    const filters = colors
+      ? `${colors},scale=out_color_matrix=bt709:out_range=limited,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709${pad}`
+      : `scale=out_range=limited,format=yuv420p${pad}`;
     const args = [
       '-hide_banner', '-loglevel', 'error', '-y',
       '-ss', from.toFixed(6), '-i', src, '-t', dur.toFixed(6),
       '-map', '0:v:0', '-map', '0:a:0?', '-dn',
-      '-vf', filters, '-fps_mode', 'cfr', '-r', file.rate, '-color_range', 'tv', ...(lutFile ? ['-colorspace', 'bt709'] : []),
+      '-vf', filters, '-fps_mode', 'cfr', '-r', file.rate, '-color_range', 'tv',
       ...job.encoder.args, '-b:v', `${mbps}M`, '-maxrate', `${Math.round(mbps * 1.4)}M`, '-bufsize', `${mbps * 2}M`,
       '-g', String(Math.max(1, Math.round(file.fps))),
       '-c:a', 'aac', '-b:a', '192k',
@@ -372,7 +436,8 @@ async function startExport(dir, withClips, prune) {
   const project = await loadProject(dir);
   if (!project.scenes.length) throw new HttpError(400, 'Brak scen do wyeksportowania.');
   const files = await listVideos(dir);
-  const byName = new Map(files.map((f) => [f.name, f]));
+  setHlgMode(project, files);
+  const byName = new Map(files.map((f) => [f.name, { ...f, toSdr: f.hlg && project.settings.hlgToSdr }]));
   for (const s of project.scenes) {
     safeVideoName(s.file);
     if (!byName.has(s.file)) throw new HttpError(400, `Scena odwołuje się do pliku, którego nie ma w folderze: ${s.file}`);
@@ -406,6 +471,7 @@ async function startExport(dir, withClips, prune) {
           if (lutFile) {
             await fsp.writeFile(path.join(lutsDir, lutFile), Grade.toCube(Grade.buildLut(s.grade, Grade.LUT_SIZE), Grade.LUT_SIZE, s.title || s.file));
           }
+          if (byName.get(s.file).toSdr) await hlgLut(lutsDir);
           try {
             await encodeClip(thisJob, path.join(dir, s.file), s, byName.get(s.file), partial, lutsDir, lutFile);
             await fsp.rename(partial, final);
@@ -445,7 +511,7 @@ async function thumbSlot(fn) {
   }
 }
 
-async function thumbnail(file, time, grade, isGone) {
+async function thumbnail(file, time, grade, sdr, isGone) {
   let st;
   try { st = await fsp.stat(file); } catch { throw new HttpError(404, 'Nie znaleziono pliku wideo'); }
   // Ta sama klatka, od której zaczyna się wycięty klip (jak w clipFrames), 1 ms zapasu na zaokrąglenia.
@@ -453,7 +519,7 @@ async function thumbnail(file, time, grade, isGone) {
   const fps = rateValue(info.rate) || 30;
   time = Math.max(0, Math.floor((time + 0.0006) * fps) / fps - 0.001);
   const hash = gradeHash({ grade });
-  const key = crypto.createHash('sha1').update([file, st.size, st.mtimeMs, time.toFixed(3), hash].join('|')).digest('hex');
+  const key = crypto.createHash('sha1').update([file, st.size, st.mtimeMs, time.toFixed(3), hash, sdr ? 'sdr' : ''].join('|')).digest('hex');
   const out = path.join(THUMB_DIR, `${key}.jpg`);
   if (fs.existsSync(out)) return out;
   if (!thumbJobs.has(key)) {
@@ -462,10 +528,12 @@ async function thumbnail(file, time, grade, isGone) {
       const matrix = colorMatrix(info);
       await fsp.mkdir(THUMB_DIR, { recursive: true });
       const partial = `${key}.partial.jpg`, lut = `${key}.cube`;
-      const size = `480:270:force_original_aspect_ratio=decrease:in_color_matrix=${matrix}`;
+      const size = '480:270:force_original_aspect_ratio=decrease:';
       const jpeg = 'out_color_matrix=bt601:out_range=full';
-      const filters = hash ? `scale=${size},format=gbrp,lut3d=file=${lut}:interp=trilinear,scale=${jpeg}` : `scale=${size}:${jpeg}`;
+      const colors = colorFilters(info, sdr && info.hlg, hash && lut, size);
+      const filters = colors ? `${colors},scale=${jpeg}` : `scale=${size}in_color_matrix=${matrix}:${jpeg}`;
       try {
+        if (sdr && info.hlg) await hlgLut(THUMB_DIR);
         if (hash) await fsp.writeFile(path.join(THUMB_DIR, lut), Grade.toCube(Grade.buildLut(grade, Grade.LUT_SIZE), Grade.LUT_SIZE));
         await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', time.toFixed(3), '-i', file,
           '-map', '0:v:0', '-frames:v', '1', '-vf', `${filters},format=yuvj420p`, '-q:v', '4', partial], { cwd: THUMB_DIR });
@@ -607,6 +675,7 @@ async function handle(req, res) {
       const dir = await resolveDir(q.get('dir'));
       const files = await listVideos(dir);
       const project = await loadProject(dir);
+      setHlgMode(project, files);
       await writeJsonAtomic(CONFIG_FILE, { lastFolder: dir }).catch(() => {});
       return sendJson(res, 200, { folder: dir, files, project });
     }
@@ -636,7 +705,7 @@ async function handle(req, res) {
       const time = Math.max(0, Number(q.get('t')) || 0);
       let grade = null;
       try { grade = q.get('grade') ? Grade.normalize(JSON.parse(q.get('grade'))) : null; } catch { throw new HttpError(400, 'Nieprawidłowa korekcja kolorów'); }
-      const jpg = await fsp.readFile(await thumbnail(file, time, grade, () => res.destroyed));
+      const jpg = await fsp.readFile(await thumbnail(file, time, grade, q.get('sdr') === '1', () => res.destroyed));
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpg.length, 'Cache-Control': 'private, max-age=3600' });
       return res.end(jpg);
     }

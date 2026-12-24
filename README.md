@@ -91,7 +91,7 @@ sam przenosi do `_app` przy otwarciu folderu.
 ```
 <folder z nagraniami>\_highlights\
   scenes.json        lista scen dla agentów AI — jedyny plik, który agent musi przeczytać
-  clips\             wycięte klipy: <plik>_f<pierwsza klatka>-<klatka końcowa>[_g<skrót korekcji>].mp4
+  clips\             wycięte klipy: <plik>_f<pierwsza klatka>-<klatka końcowa>[_g<skrót korekcji>][_sdr|_v2].mp4
   luts\              tablice kolorów (.cube) użyte do korekcji klipów
   _app\project.json  stan roboczy programu (nie dla agentów)
 ```
@@ -99,9 +99,20 @@ sam przenosi do `_app` przy otwarciu folderu.
 Klipy to H.264 MP4 w oryginalnej rozdzielczości i z oryginalną liczbą klatek na sekundę (np. 29,97 lub 59,94 z GoPro,
 30 z telefonu), z klatką kluczową co 1 s i dźwiękiem AAC. Telefony nagrywają z drobnymi nierównościami — w klipie
 klatki są rozłożone równo, więc tam, gdzie telefon zgubił klatkę, poprzednia jest powtórzona. Cięcia są
-wyrównane do pełnych klatek źródła, więc obraz w klipie zaczyna się dokładnie w chwili 0. Ponowny eksport koduje
+wyrównane do pełnych klatek źródła, więc obraz w klipie zaczyna się dokładnie w chwili 0, także w nagraniach
+z telefonu, gdzie klatki leżą obok równej siatki. Ponowny eksport koduje
 tylko nowe lub zmienione sceny, a stare klipy, których nie używa już żadna scena, są usuwane (można to wyłączyć
 w oknie eksportu).
+
+**Nagrania z telefonu w HDR (HLG):** program przelicza je na zwykły obraz (SDR, BT.709), taki jak w odtwarzaczu:
+w zakładce **Kolory**, na miniaturkach i w klipach, także bez korekcji. Takie klipy mają w nazwie `_sdr`.
+
+Folder, w którym korygowano kolory takich nagrań w starszej wersji programu, zostaje przy starym sposobie, żeby gotowe
+korekcje nie zmieniły wyglądu: korekcja działa tam na bladym obrazie, a klipy bez korekcji zostają w HDR. O sposobie
+decyduje `settings.hlgToSdr` w `project.json`; program ustawia go sam przy otwarciu folderu.
+
+Dopisek `_v2` mają w takich folderach klipy z telefonu i klipy HDR z korekcją. Starsza wersja programu mogła zapisać
+w nich pierwszą klatkę dwa razy albo zostawić etykiety HDR po korekcji; dzięki nowej nazwie następny eksport tworzy je od nowa.
 
 `scenes.json` zawiera tylko to, co potrzebne do montażu, żeby nie zajmować miejsca w kontekście agenta:
 

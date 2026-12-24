@@ -616,6 +616,17 @@ void main() {
     render();
   }
 
+  // Obraz, na którym pracuje korekcja. Nagranie HLG (telefon) WebGL dostaje w surowych, bladych wartościach, a płótno 2D
+  // przeliczone na zwykły ekran, tak samo jak w odtwarzaczu, więc idzie przez płótno. Projekty sprzed tej zmiany
+  // (hlgToSdr: false) zostają przy surowym obrazie, bo na nim ustawiano ich korekcje.
+  const sdrCanvas = document.createElement('canvas');
+  function frameSource(w, h) {
+    if (!S.cur || !S.cur.hlg || !S.project.settings.hlgToSdr) return video;
+    if (sdrCanvas.width !== w || sdrCanvas.height !== h) { sdrCanvas.width = w; sdrCanvas.height = h; }
+    sdrCanvas.getContext('2d', { alpha: false }).drawImage(video, 0, 0, w, h);
+    return sdrCanvas;
+  }
+
   function render() {
     const s = activeScene();
     const show = !!s && !C.hold && !Grade.isNeutral(s.grade) && video.readyState >= 2 && video.videoWidth > 0;
@@ -641,7 +652,7 @@ void main() {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, glRes.videoTex);
       try {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frameSource(w, h));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       } catch (e) {
         console.error(e);
