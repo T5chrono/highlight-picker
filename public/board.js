@@ -28,7 +28,9 @@ const Board = (function () {
 
   function thumbUrl(s) {
     const grade = Grade.isNeutral(s.grade) ? '' : `&grade=${enc(JSON.stringify(Grade.normalize(s.grade)))}`;
-    return `/api/thumb?dir=${enc(S.folder)}&name=${enc(s.file)}&t=${s.start.toFixed(3)}${grade}`;
+    const file = S.files.find((f) => f.name === s.file);
+    const sdr = file && file.hlg && S.project.settings.hlgToSdr ? '&sdr=1' : '';
+    return `/api/thumb?dir=${enc(S.folder)}&name=${enc(s.file)}&t=${s.start.toFixed(3)}${grade}${sdr}`;
   }
 
   function pump() {

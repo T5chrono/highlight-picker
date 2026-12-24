@@ -192,6 +192,38 @@
     return lut;
   }
 
+  // ---------- HLG (nagrania HDR z telefonu) → zwykły obraz SDR ----------
+  // Ten sam przelicznik, którego Chrome używa do pokazania nagrania HLG na zwykłym ekranie, więc klip wygląda jak
+  // w odtwarzaczu. Zmierzony na planszy z próbkami kolorów (średnia różnica ok. 0,4 na 255).
+
+  const HLG_LUT_SIZE = 65; // przeliczenie jest mocno nieliniowe, więc tablica musi być gęstsza niż dla suwaków
+  // Jasność sceny → jasność na ekranie, obie liniowe: do 0,203 wprost, wyżej światła łagodnie się ściskają.
+  const HLG_KNEE = 0.2032, HLG_SLOPE = 2.505;
+  const hlgShoulder = spline([[0.2032, 0.509], [0.2466, 0.5922], [0.2992, 0.6605], [0.3646, 0.7205], [0.4447, 0.7758], [0.5432, 0.8265], [0.6653, 0.8769], [0.8168, 0.9385], [1, 1]]);
+  const hlgLinear = (x) => (x <= 0.5 ? (x * x) / 3 : (Math.exp((x - 0.55991073) / 0.17883277) + 0.28466892) / 12);
+  const srgb = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055);
+
+  // Jeden kolor: r, g, b to zapisane wartości HLG w BT.2020 (0..1), wynik to zwykłe RGB w BT.709.
+  function hlgToSdr(r, g, b, out, o) {
+    r = hlgLinear(r); g = hlgLinear(g); b = hlgLinear(b);
+    const y = 0.2627 * r + 0.678 * g + 0.0593 * b;
+    const system = y > 0 ? Math.pow(y, 0.2) : 0; // gamma systemowa 1,2
+    const peak = Math.max(r, g, b) * system;
+    const shown = peak <= HLG_KNEE ? peak * HLG_SLOPE : hlgShoulder(Math.min(1, peak));
+    const k = peak > 0 ? (shown / peak) * system : 0;
+    r *= k; g *= k; b *= k;
+    out[o] = srgb(1.660491 * r - 0.5876411 * g - 0.0728499 * b);
+    out[o + 1] = srgb(-0.1245505 * r + 1.1328999 * g - 0.0083494 * b);
+    out[o + 2] = srgb(-0.0181508 * r - 0.1005789 * g + 1.1187297 * b);
+  }
+
+  function buildHlgLut(n = HLG_LUT_SIZE) {
+    const lut = new Float32Array(n * n * n * 3);
+    let o = 0;
+    for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++, o += 3) hlgToSdr(r / (n - 1), g / (n - 1), b / (n - 1), lut, o);
+    return lut;
+  }
+
   // ---------- Auto: wstępne ustawienia z jednej klatki ----------
   // Celowo ostrożne: przesuwa obraz tylko częściowo w stronę wzorca (głębokie cienie, spokojne kolory),
   // żeby noc została nocą, a mgła mgłą. Krzywe zostają bez zmian i nie wpływają na wynik: przyciemniająca krzywa
@@ -285,5 +317,5 @@
     return lines.join('\n') + '\n';
   }
 
-  return { KEYS, CHANNELS, LUT_SIZE: 33, neutral, normalize, normCurve, isNeutral, key, sampleCurve, compile, buildLut, auto, toCube };
+  return { KEYS, CHANNELS, LUT_SIZE: 33, HLG_LUT_SIZE, hlgToSdr, buildHlgLut, neutral, normalize, normCurve, isNeutral, key, sampleCurve, compile, buildLut, auto, toCube };
 });
