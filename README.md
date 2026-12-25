@@ -96,6 +96,9 @@ sam przenosi do `_app` przy otwarciu folderu.
   _app\project.json  stan roboczy programu (nie dla agentów)
 ```
 
+Obok `_highlights` eksport tworzy też puste foldery `_music` i `_photo` — na muzykę i zdjęcia do filmu. Jeśli już istnieją,
+zostają bez zmian.
+
 Klipy to H.264 MP4 w oryginalnej rozdzielczości i z oryginalną liczbą klatek na sekundę (np. 29,97 lub 59,94 z GoPro,
 30 z telefonu), z klatką kluczową co 1 s i dźwiękiem AAC. Telefony nagrywają z drobnymi nierównościami — w klipie
 klatki są rozłożone równo, więc tam, gdzie telefon zgubił klatkę, poprzednia jest powtórzona. Cięcia są
