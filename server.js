@@ -20,6 +20,7 @@ const PRESETS_FILE = path.join(ROOT, 'presets.json');
 const PICKER_FILE = path.join(ROOT, 'pick-folder.ps1');
 const THUMB_DIR = path.join(os.tmpdir(), 'HighlightPicker-miniaturki');
 const OUT_DIR = '_highlights';
+const MEDIA_DIRS = ['_music', '_photo']; // puste foldery obok nagrań na muzykę i zdjęcia do filmu
 const APP_DIR = '_app'; // podfolder _highlights na pliki robocze programu
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.m4v', '.mkv', '.webm']);
 const MIME = {
@@ -450,6 +451,7 @@ async function startExport(dir, withClips, prune) {
   const lutsDir = path.join(outDir, 'luts');
   await fsp.mkdir(clipsDir, { recursive: true });
   await fsp.mkdir(lutsDir, { recursive: true });
+  for (const name of MEDIA_DIRS) await fsp.mkdir(path.join(dir, name), { recursive: true });
   const encoder = await pickEncoder();
   const thisJob = job = {
     running: true, done: false, error: null, cancelled: false, withClips,
