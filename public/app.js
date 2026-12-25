@@ -1068,6 +1068,7 @@ function showExportStatus(st) {
   const finished = !running && (st.done || st.error);
   for (const id of ['#exportCopy', '#exportCopyPath', '#exportReveal']) $(id).hidden = !(finished && st.done);
   if (running) {
+    $('#exportPrune').checked = !!st.prune;
     const p = st.withClips && st.total ? (st.index + st.sceneProgress) / st.total : 1;
     $('#exportBar').style.width = `${Math.round(p * 100)}%`;
     $('#exportText').textContent = st.withClips
@@ -1109,6 +1110,7 @@ $('#exportBtn').addEventListener('click', async () => {
     : 'Nie ma jeszcze żadnych scen do wyeksportowania.';
   $('#exportStart').disabled = !n;
   $('#exportResult').hidden = true;
+  $('#exportPrune').checked = false; // usuwanie klipów to zawsze świadomy wybór, także przy kolejnym eksporcie
   showExportStatus({ running: false });
   $('#exportDlg').showModal();
   const st = await api('/api/export/status').catch(() => null);

@@ -183,6 +183,12 @@ async function migrateProject(dir) {
   } catch { /* zostaje stare miejsce */ }
 }
 
+// Foldery projektu powstają od razu po otwarciu folderu z nagraniami; istniejące zostają bez zmian. Gdy nie da się ich
+// utworzyć (np. karta tylko do odczytu), nagrania i tak można oglądać.
+async function ensureFolders(dir) {
+  for (const name of [OUT_DIR, ...MEDIA_DIRS]) await fsp.mkdir(path.join(dir, name), { recursive: true }).catch(() => {});
+}
+
 function defaultProject() {
   return { version: 1, settings: { pointBefore: 3, pointAfter: 3, autoNext: true }, manualOrder: false, scenes: [], fileState: {} };
 }
@@ -367,8 +373,8 @@ let job = null;
 
 function jobStatus() {
   if (!job) return { running: false, done: false };
-  const { running, done, error, cancelled, total, index, sceneProgress, encoded, skipped, removed, outFile, outDir, withClips, current } = job;
-  return { running, done, error, cancelled, total, index, sceneProgress, encoded, skipped, removed, outFile, outDir, withClips, current, encoder: job.encoder.label };
+  const { running, done, error, cancelled, total, index, sceneProgress, encoded, skipped, removed, outFile, outDir, withClips, prune, current } = job;
+  return { running, done, error, cancelled, total, index, sceneProgress, encoded, skipped, removed, outFile, outDir, withClips, prune, current, encoder: job.encoder.label };
 }
 
 // scenes.json czyta agent montujący film, więc zawiera tylko to, co potrzebne do montażu; każde pole kosztuje
@@ -451,10 +457,10 @@ async function startExport(dir, withClips, prune) {
   const lutsDir = path.join(outDir, 'luts');
   await fsp.mkdir(clipsDir, { recursive: true });
   await fsp.mkdir(lutsDir, { recursive: true });
-  for (const name of MEDIA_DIRS) await fsp.mkdir(path.join(dir, name), { recursive: true });
+  await ensureFolders(dir);
   const encoder = await pickEncoder();
   const thisJob = job = {
-    running: true, done: false, error: null, cancelled: false, withClips,
+    running: true, done: false, error: null, cancelled: false, withClips, prune,
     total: project.scenes.length, index: 0, sceneProgress: 0, encoded: 0, skipped: 0, removed: 0, current: '',
     outDir, outFile: path.join(outDir, 'scenes.json'), encoder, proc: null,
   };
@@ -681,6 +687,7 @@ async function handle(req, res) {
     case 'GET /api/open': {
       const dir = await resolveDir(q.get('dir'));
       const files = await listVideos(dir);
+      if (files.length) await ensureFolders(dir);
       const project = await loadProject(dir);
       setHlgMode(project, files);
       await writeJsonAtomic(CONFIG_FILE, { lastFolder: dir }).catch(() => {});
@@ -719,7 +726,7 @@ async function handle(req, res) {
     case 'POST /api/export': {
       const body = await readBody(req);
       const dir = await resolveDir(body.dir);
-      return sendJson(res, 200, await startExport(dir, body.clips !== false, body.prune !== false));
+      return sendJson(res, 200, await startExport(dir, body.clips !== false, body.prune === true));
     }
     // Wspólna lista z poprzednich wersji, tylko do odczytu: teraz presety leżą w project.json każdego folderu.
     case 'GET /api/presets': {

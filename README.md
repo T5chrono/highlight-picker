@@ -14,6 +14,8 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 
 1. Kliknij nazwę folderu u góry i wskaż folder z nagraniami w oknie Eksploratora (wczytywane są wszystkie pliki wideo).
    Okno pokazuje tylko foldery, bez plików. Gdyby nie dało się go otworzyć, program pokaże własną listę folderów.
+   Po otwarciu folderu program od razu tworzy w nim podfoldery `_highlights` (scenes.json i klipy), `_music` (muzyka)
+   i `_photo` (zdjęcia do filmu). Jeśli już istnieją, zostają bez zmian.
 2. Odtwarzaj i zaznaczaj:
 
 | Klawisz | Działanie |
@@ -96,16 +98,13 @@ sam przenosi do `_app` przy otwarciu folderu.
   _app\project.json  stan roboczy programu (nie dla agentów)
 ```
 
-Obok `_highlights` eksport tworzy też puste foldery `_music` i `_photo` — na muzykę i zdjęcia do filmu. Jeśli już istnieją,
-zostają bez zmian.
-
 Klipy to H.264 MP4 w oryginalnej rozdzielczości i z oryginalną liczbą klatek na sekundę (np. 29,97 lub 59,94 z GoPro,
 30 z telefonu), z klatką kluczową co 1 s i dźwiękiem AAC. Telefony nagrywają z drobnymi nierównościami — w klipie
 klatki są rozłożone równo, więc tam, gdzie telefon zgubił klatkę, poprzednia jest powtórzona. Cięcia są
 wyrównane do pełnych klatek źródła, więc obraz w klipie zaczyna się dokładnie w chwili 0, także w nagraniach
 z telefonu, gdzie klatki leżą obok równej siatki. Ponowny eksport koduje
-tylko nowe lub zmienione sceny, a stare klipy, których nie używa już żadna scena, są usuwane (można to wyłączyć
-w oknie eksportu).
+tylko nowe lub zmienione sceny. Stare klipy, których nie używa już żadna scena, zostają na dysku, chyba że w oknie
+eksportu zaznaczysz ich usunięcie.
 
 **Nagrania z telefonu w HDR (HLG):** program przelicza je na zwykły obraz (SDR, BT.709), taki jak w odtwarzaczu:
 w zakładce **Kolory**, na miniaturkach i w klipach, także bez korekcji. Takie klipy mają w nazwie `_sdr`.
