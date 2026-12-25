@@ -111,8 +111,8 @@ Folder, w którym korygowano kolory takich nagrań w starszej wersji programu, z
 korekcje nie zmieniły wyglądu: korekcja działa tam na bladym obrazie, a klipy bez korekcji zostają w HDR. O sposobie
 decyduje `settings.hlgToSdr` w `project.json`; program ustawia go sam przy otwarciu folderu.
 
-Dopisek `_v2` mają w takich folderach klipy z telefonu i klipy HDR z korekcją. Starsza wersja programu mogła zapisać
-w nich pierwszą klatkę dwa razy albo zostawić etykiety HDR po korekcji; dzięki nowej nazwie następny eksport tworzy je od nowa.
+Dopisek `_v2` mają pozostałe klipy z telefonu, a w folderach ze starym sposobem także klipy HDR z korekcją. Starsza wersja
+programu mogła zapisać w nich pierwszą klatkę dwa razy albo zostawić etykiety HDR po korekcji; dzięki nowej nazwie następny eksport tworzy je od nowa.
 
 `scenes.json` zawiera tylko to, co potrzebne do montażu, żeby nie zajmować miejsca w kontekście agenta:
 

@@ -297,16 +297,18 @@ function targetMbps(file) {
   return Math.max(8, Math.round(45 * pixels * (file.fps > 40 ? 1.5 : 1)));
 }
 
-// Rzeczywisty czas pierwszej klatki od chwili `from` (w sekundach od początku nagrania). W nagraniu z telefonu klatki
-// leżą obok równej siatki 1/fps. Gdyby klip zaczynał się na siatce, a klatka wypadała ponad pół odstępu dalej, ffmpeg
-// wypełniłby lukę jej kopią i klip miałby pierwszą klatkę dwa razy.
-async function firstFrameTime(src, file, from) {
-  const t = from + file.startTime;
+// Rzeczywisty czas klatki, którą widać na ekranie w chwili `at` (w sekundach od początku nagrania). W nagraniu z telefonu
+// klatki leżą obok równej siatki 1/fps, więc początek klipu liczony z siatki trafiałby w lukę: ffmpeg wypełniłby ją kopią
+// następnej klatki i klip miałby pierwszą klatkę dwa razy.
+async function shownFrameTime(src, file, at) {
+  const t = at + file.startTime;
   // Koniec okna podany wprost: przy zapisie „%+1” ffprobe liczy go od wcześniejszej klatki kluczowej.
-  const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${t.toFixed(6)}%${(t + 1).toFixed(6)}`,
+  const out = await run('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-read_intervals', `${Math.max(0, t - 0.5).toFixed(6)}%${(t + 1).toFixed(6)}`,
     '-show_entries', 'packet=pts_time', '-of', 'csv=p=0', src]);
-  const times = out.split(/[\s,]+/).filter(Boolean).map(Number).filter((x) => x >= t);
-  return times.length ? Math.min(...times) - file.startTime : null;
+  const times = out.split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  if (!times.length) return null;
+  const shown = times.filter((x) => x <= t + 0.0006); // ten sam zapas na zaokrąglenia co w clipFrames
+  return (shown.length ? Math.max(...shown) : Math.min(...times)) - file.startTime;
 }
 
 // lutFile: nazwa pliku .cube w folderze lutsDir (ffmpeg startuje w tym folderze, więc ścieżka w filtrze
@@ -316,8 +318,8 @@ async function encodeClip(job, src, scene, file, out, lutsDir, lutFile) {
   const { start, end, fps } = clipFrames(scene, file);
   let from = Math.max(0, start / fps - 0.001);
   if (file.uneven) {
-    const first = await firstFrameTime(src, file, from);
-    if (first !== null) from = Math.max(0, first - 0.001);
+    const shown = await shownFrameTime(src, file, scene.start);
+    if (shown !== null) from = Math.max(0, shown - 0.001);
   }
   if (job.cancelled) throw new Error('Anulowano');
   return new Promise((resolve, reject) => {
@@ -517,9 +519,10 @@ async function thumbnail(file, time, grade, sdr, isGone) {
   // Ta sama klatka, od której zaczyna się wycięty klip (jak w clipFrames), 1 ms zapasu na zaokrąglenia.
   const info = await probe(file);
   const fps = rateValue(info.rate) || 30;
+  const at = time;
   time = Math.max(0, Math.floor((time + 0.0006) * fps) / fps - 0.001);
   const hash = gradeHash({ grade });
-  const key = crypto.createHash('sha1').update([file, st.size, st.mtimeMs, time.toFixed(3), hash, sdr ? 'sdr' : ''].join('|')).digest('hex');
+  const key = crypto.createHash('sha1').update([file, st.size, st.mtimeMs, info.uneven ? `ekran ${at.toFixed(3)}` : time.toFixed(3), hash, sdr ? 'sdr' : ''].join('|')).digest('hex');
   const out = path.join(THUMB_DIR, `${key}.jpg`);
   if (fs.existsSync(out)) return out;
   if (!thumbJobs.has(key)) {
@@ -533,6 +536,8 @@ async function thumbnail(file, time, grade, sdr, isGone) {
       const colors = colorFilters(info, sdr && info.hlg, hash && lut, size);
       const filters = colors ? `${colors},scale=${jpeg}` : `scale=${size}in_color_matrix=${matrix}:${jpeg}`;
       try {
+        const shown = info.uneven ? await shownFrameTime(file, info, at) : null;
+        if (shown !== null) time = Math.max(0, shown - 0.001);
         if (sdr && info.hlg) await hlgLut(THUMB_DIR);
         if (hash) await fsp.writeFile(path.join(THUMB_DIR, lut), Grade.toCube(Grade.buildLut(grade, Grade.LUT_SIZE), Grade.LUT_SIZE));
         await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', time.toFixed(3), '-i', file,
