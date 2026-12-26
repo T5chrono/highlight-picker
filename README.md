@@ -39,8 +39,8 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | `C` | korekcja kolorów zaznaczonej sceny (i powrót do listy scen) |
 | `B` | przytrzymaj: obraz bez korekcji |
 
-3. Na liście scen po prawej uzupełnij tytuł, ocenę, tagi i wskazówki montażowe. Krawędzie zaznaczonej sceny
-   można przeciągać na osi czasu.
+3. Na liście scen po prawej uzupełnij tytuł, ocenę, tagi i wskazówki montażowe. Krawędzie sceny
+   można przeciągać na osi czasu. Biały wskaźnik i klatka na ekranie zostają wtedy na swoim miejscu.
 4. Naciśnij `K` i ułóż sceny na ekranie **Kolejność scen** (patrz niżej). Na początku są ułożone według nazw plików.
 5. Opcjonalnie popraw kolory scen w zakładce **Kolory** (patrz niżej).
 6. Kliknij **Eksportuj sceny**.

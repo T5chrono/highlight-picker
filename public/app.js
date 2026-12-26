@@ -557,7 +557,7 @@ function renderTimeline() {
     return `<div class="tl-scene ${s.type === 'point' ? 'point' : ''} ${sel ? 'selected' : ''}" data-id="${s.id}"
       style="left:${((s.start - v.start) / v.span) * 100}%;width:${((s.end - s.start) / v.span) * 100}%"
       title="${esc(s.title || 'Scena')} · ${fmt(s.start)} – ${fmt(s.end)}">
-      ${sel ? '<div class="tl-handle l" data-edge="start"></div><div class="tl-handle r" data-edge="end"></div>' : ''}</div>`;
+      <div class="tl-handle l" data-edge="start"></div><div class="tl-handle r" data-edge="end"></div></div>`;
   }).join('');
 }
 
@@ -791,10 +791,13 @@ function timeAt(ev) {
 timeline.addEventListener('pointerdown', (e) => {
   if (!S.cur || e.button !== 0) return;
   timeline.setPointerCapture(e.pointerId);
+  const block = e.target.closest('.tl-scene');
   const handle = e.target.closest('.tl-handle');
-  const scene = handle && sceneById(S.selected);
+  const scene = handle && sceneById(block.dataset.id);
   if (scene) {
+    // Krawędź zmienia tylko czas sceny: wskaźnik i klatka na ekranie zostają tam, gdzie były.
     const edge = handle.dataset.edge;
+    setSelected(scene.id, true);
     const x0 = e.clientX;
     let moved = false;
     drag = {
@@ -807,8 +810,8 @@ timeline.addEventListener('pointerdown', (e) => {
         }
         const t = timeAt(ev);
         scene[edge] = r3(edge === 'start' ? clamp(t, 0, scene.end - MIN_SCENE) : clamp(t, scene.start + MIN_SCENE, dur()));
-        seek(scene[edge]);
         renderTimeline();
+        flash(`${edge === 'start' ? 'Początek' : 'Koniec'}: ${fmt(scene[edge])} · ${(scene.end - scene.start).toFixed(1)} s`);
       },
       end() {
         if (!moved) return;
@@ -817,7 +820,6 @@ timeline.addEventListener('pointerdown', (e) => {
       },
     };
   } else {
-    const block = e.target.closest('.tl-scene');
     if (block) setSelected(block.dataset.id, true);
     S.playUntil = null;
     seek(timeAt(e));

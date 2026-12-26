@@ -102,10 +102,14 @@ input[type="checkbox"] { accent-color: var(--accent); }
 .tl-scene.point { background: color-mix(in srgb, var(--point) 55%, transparent); border-color: var(--point); }
 .tl-scene.selected { top: 2px; bottom: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); z-index: 2; }
 .tl-clip { position: absolute; inset: 0; overflow: hidden; border-radius: 5px; }
-.tl-handle { position: absolute; top: 0; bottom: 0; width: 12px; cursor: ew-resize; z-index: 3; }
-.tl-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 4px; background: var(--accent); border-radius: 2px; }
-.tl-handle.l { left: -6px; }
-.tl-handle.r { right: -6px; }
+/* niezaznaczona scena: uchwyty tylko wewnątrz bloku i tak wąskie, żeby na środku zostało 16 px do kliknięcia */
+.tl-handle { position: absolute; top: 0; bottom: 0; width: clamp(0px, 50% - 8px, 8px); cursor: ew-resize; }
+.tl-handle.l { left: 0; }
+.tl-handle.r { right: 0; }
+.tl-scene.selected .tl-handle { width: 12px; }
+.tl-scene.selected .tl-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 4px; background: var(--accent); border-radius: 2px; }
+.tl-scene.selected .tl-handle.l { left: -6px; }
+.tl-scene.selected .tl-handle.r { right: -6px; }
 .tl-pending { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, rgba(255, 176, 32, .28) 0 6px, rgba(255, 176, 32, .12) 6px 12px); border-left: 2px solid var(--accent); pointer-events: none; }
 .tl-head { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; z-index: 4; }
 .tl-times { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
