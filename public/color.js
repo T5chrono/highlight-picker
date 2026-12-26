@@ -600,11 +600,12 @@ void main() {
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB16F, N, N, N, 0, gl.RGB, gl.FLOAT, Grade.buildLut(grade, N));
   }
 
-  // Scena, której korekcję widać teraz na obrazie: w zakładce Kolory — zaznaczona; poza nią — scena pod wskaźnikiem.
+  // Scena, której korekcję widać teraz na obrazie: w zakładce Kolory i przy trzymaniu krawędzi sceny — zaznaczona;
+  // poza tym — scena pod wskaźnikiem.
   function activeScene() {
     if (!S.cur || !S.project) return null;
     const sel = sceneById(S.selected);
-    if (C.tab === 'color') return sel && sel.file === S.cur.name ? sel : null;
+    if (C.tab === 'color' || held != null) return sel && sel.file === S.cur.name ? sel : null;
     const t = now();
     const hit = (s) => s.file === S.cur.name && s.grade && t >= s.start && t <= s.end;
     if (sel && hit(sel)) return sel;

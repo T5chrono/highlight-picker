@@ -354,13 +354,36 @@ function renderPending() {
 // ---------- odtwarzanie ----------
 
 let seekWanted = null;
-const now = () => (seekWanted != null ? seekWanted : video.currentTime || 0);
+let held = null; // miejsce białego wskaźnika, gdy ekran pokazuje klatkę z trzymanej krawędzi sceny (peek)
+const now = () => held ?? seekWanted ?? (video.currentTime || 0);
 
 let headInView = true;
 
+function showFrame(t) {
+  if (video.seeking) seekWanted = t; else video.currentTime = t;
+}
+
+// Pokazuje klatkę z chwili t bez ruszania wskaźnika. endPeek wraca do klatki, na której stoi wskaźnik.
+function peek(t) {
+  if (!video.readyState) return;
+  if (held == null) {
+    held = now();
+    video.pause();
+  }
+  // 0,6 ms zapasu jak przy eksporcie (czasy scen są zaokrąglone do 1 ms); sam koniec pliku wywołałby „ended”
+  showFrame(Math.max(0, Math.min(t + 0.0006, dur() - 0.5 / (S.cur.fps || 30))));
+}
+
+function endPeek() {
+  if (held == null) return;
+  const t = held;
+  held = null;
+  showFrame(t);
+}
+
 function seek(t) {
   t = clamp(t, 0, dur() || 0);
-  if (video.seeking) seekWanted = t; else video.currentTime = t;
+  if (held != null) held = t; else showFrame(t);
   const v = viewRange();
   if (v.zoomed && !drag && (t < v.start || t > v.start + v.span)) setView(t - v.span * 0.3, v.span);
 }
@@ -397,7 +420,7 @@ function rememberPosition() {
   if (!S.cur || !S.project || !video.currentSrc) return;
   if (Board.on) return; // podgląd miniaturek nie zmienia miejsca, w którym skończyło się oglądanie nagrania
   const st = (S.project.fileState[S.cur.name] ||= {});
-  const t = Math.round(video.currentTime * 10) / 10;
+  const t = Math.round(now() * 10) / 10;
   st.lastTime = t;
   st.maxTime = Math.max(st.maxTime || 0, t);
 }
@@ -410,6 +433,7 @@ function selectFile(name, time = null, play = false) {
     if (play) video.play().catch(() => {});
     return;
   }
+  endDrag(); // zmiana pliku w trakcie przeciągania: wskaźnik wraca na miejsce, zanim zapamiętamy pozycję
   rememberPosition();
   if (S.pendingIn != null) toast('Rozpoczęty przedział (Q) został anulowany przy zmianie pliku.');
   S.cur = f;
@@ -795,9 +819,10 @@ timeline.addEventListener('pointerdown', (e) => {
   const handle = e.target.closest('.tl-handle');
   const scene = handle && sceneById(block.dataset.id);
   if (scene) {
-    // Krawędź zmienia tylko czas sceny: wskaźnik i klatka na ekranie zostają tam, gdzie były.
+    // Dopóki krawędź jest trzymana, ekran pokazuje jej klatkę. Wskaźnik stoi, a po puszczeniu ekran do niego wraca.
     const edge = handle.dataset.edge;
     setSelected(scene.id, true);
+    peek(scene[edge]);
     const x0 = e.clientX;
     let moved = false;
     drag = {
@@ -806,14 +831,15 @@ timeline.addEventListener('pointerdown', (e) => {
           if (Math.abs(ev.clientX - x0) < 3) return;
           moved = true;
           pushUndo();
-          video.pause();
         }
         const t = timeAt(ev);
         scene[edge] = r3(edge === 'start' ? clamp(t, 0, scene.end - MIN_SCENE) : clamp(t, scene.start + MIN_SCENE, dur()));
+        peek(scene[edge]);
         renderTimeline();
         flash(`${edge === 'start' ? 'Początek' : 'Koniec'}: ${fmt(scene[edge])} · ${(scene.end - scene.start).toFixed(1)} s`);
       },
       end() {
+        endPeek();
         if (!moved) return;
         if (!S.project.manualOrder) S.project.scenes.sort(chrono);
         changed();
