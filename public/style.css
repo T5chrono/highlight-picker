@@ -202,6 +202,15 @@ textarea.notes { min-height: 72px; resize: vertical; line-height: 1.4; }
 .c-scene { flex: 1; min-width: 0; text-align: center; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c-scene b { font-weight: 600; }
 .c-scene small { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+/* Auto i podgląd oryginału stoją obok zakładek, więc nie przewijają się z suwakami. W wąskim panelu mają krótsze napisy. */
+.panel.scenes .panel-head { container: side-head / inline-size; }
+#colorTools { gap: 6px; }
+#colorTools .narrow { display: none; }
+@container side-head (max-width: 359px) {
+  .tab { padding: 0 8px; }
+  #colorTools .wide { display: none; }
+  #colorTools .narrow { display: inline; }
+}
 #cHold.active { border-color: var(--accent); color: var(--accent); }
 .hint { font-size: 12px; margin-top: 6px; }
 

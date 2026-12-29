@@ -72,6 +72,8 @@ sceny — przewiń do innej chwili i kliknij „Ustaw bieżącą”, jeśli woli
 
 **Auto** dobiera suwaki na podstawie klatki, którą właśnie widzisz: jasność, kontrast, balans bieli i nasycenie.
 To ostrożny punkt wyjścia do dalszych poprawek. Krzywe zostają bez zmian, a `Ctrl`+`Z` cofa.
+Przyciski **Auto** i **Przytrzymaj: oryginał** są obok zakładek **Sceny** i **Kolory**, więc widać je także po
+przewinięciu suwaków.
 
 Każdy suwak ma zakres −100…100; dwuklik na nazwie zeruje. Przytrzymaj `B`, żeby zobaczyć obraz bez korekcji.
 Korekcję widać na żywo także podczas odtwarzania sceny.

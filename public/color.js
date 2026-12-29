@@ -45,6 +45,7 @@ const Color = (function () {
     sceneList.hidden = tab !== 'scenes';
     panel.hidden = tab !== 'color';
     $('#sceneTools').hidden = tab !== 'scenes';
+    $('#colorTools').hidden = tab !== 'color';
     if (tab === 'color') showScene(); else renderScenes();
     sync();
   }
@@ -149,6 +150,7 @@ const Color = (function () {
     const s = current();
     $('#colorEmpty').hidden = !!s;
     $('#colorBody').hidden = !s;
+    $('#cAuto').disabled = $('#cHold').disabled = !s;
     if (!s) return;
     const n = S.project.scenes.indexOf(s) + 1;
     $('#cScene').innerHTML = `<b>Scena ${n} z ${S.project.scenes.length}</b> · ${fmt(s.start)} – ${fmt(s.end)}

@@ -104,6 +104,10 @@
           <label class="mini check"><input id="onlyCurrent" type="checkbox"> tylko ten plik</label>
           <button id="chronoBtn" class="btn ghost small" hidden title="Przywróć kolejność chronologiczną">↺ chronologicznie</button>
         </span>
+        <span id="colorTools" class="scene-tools" hidden>
+          <button id="cAuto" class="btn small" title="Dobierz suwaki na podstawie klatki, którą teraz widzisz. Krzywe zostają bez zmian. Ctrl+Z cofa."><span class="wide">✨</span>Auto</button>
+          <button id="cHold" class="btn small" title="Przytrzymaj, aby zobaczyć obraz bez korekcji (klawisz B)"><span class="wide">Przytrzymaj: oryginał</span><span class="narrow">Oryginał</span></button>
+        </span>
       </div>
       <div id="sceneList" class="scene-list"></div>
 
@@ -122,8 +126,6 @@
             <button id="cFrameSet" class="btn small" title="Ustaw klatkę, którą teraz widzisz, jako wzorcową dla tej sceny">Ustaw bieżącą</button>
           </div>
           <div class="c-row">
-            <button id="cAuto" class="btn small" title="Dobierz suwaki na podstawie klatki, którą teraz widzisz. Krzywe zostają bez zmian. Ctrl+Z cofa.">✨ Auto</button>
-            <button id="cHold" class="btn small" title="Przytrzymaj, aby zobaczyć obraz bez korekcji (klawisz B)">Przytrzymaj: oryginał</button>
             <span class="spacer"></span>
             <button id="cReset" class="btn ghost small" title="Usuń całą korekcję tej sceny">Resetuj wszystko</button>
           </div>
