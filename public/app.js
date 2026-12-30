@@ -419,6 +419,7 @@ function showVideoMsg(html) {
 function rememberPosition() {
   if (!S.cur || !S.project || !video.currentSrc) return;
   if (Board.on) return; // podgląd miniaturek nie zmienia miejsca, w którym skończyło się oglądanie nagrania
+  if (S.pendingSeek != null) return; // plik jeszcze się wczytuje i stoi na 0:00, a nie na zapamiętanym miejscu
   const st = (S.project.fileState[S.cur.name] ||= {});
   const t = Math.round(now() * 10) / 10;
   st.lastTime = t;
