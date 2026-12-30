@@ -39,6 +39,10 @@ Nagrania GoPro są w kodeku HEVC (H.265) — odtwarzaj w Chrome lub Edge z włą
 | `C` | korekcja kolorów zaznaczonej sceny (i powrót do listy scen) |
 | `B` | przytrzymaj: obraz bez korekcji |
 
+   Na osi czasu widać wykres dźwięku. Jasne miejsca to coś, co wybija się ponad tło: mowa, okrzyk, trzask. Blade tło
+   to ogólna głośność, np. szum jazdy. Niskie dudnienie wiatru i silnika jest odcięte, żeby nie zasłaniało reszty.
+   Wykres liczy się przy pierwszym otwarciu nagrania (1–4 s dla największych plików) i zostaje w folderze tymczasowym systemu.
+
 3. Na liście scen po prawej uzupełnij tytuł, ocenę, tagi i wskazówki montażowe. Krawędzie sceny
    można przeciągać na osi czasu. Dopóki trzymasz krawędź, ekran pokazuje jej klatkę, a biały wskaźnik stoi
    w miejscu. Po puszczeniu ekran wraca do klatki, którą wskazuje.

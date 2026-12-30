@@ -575,6 +575,7 @@ function renderTimeline() {
   const v = viewRange();
   $('#tlRange').textContent = v.zoomed ? `${fmt(v.start, 0)} – ${fmt(v.start + v.span, 0)}` : '';
   $('#zoomAll').disabled = !v.zoomed;
+  Wave.draw();
   if (!S.cur || !d) { box.innerHTML = ''; return; }
   box.innerHTML = S.project.scenes.filter((s) => s.file === S.cur.name).map((s) => {
     const sel = s.id === S.selected;

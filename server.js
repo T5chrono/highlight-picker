@@ -560,6 +560,84 @@ async function thumbnail(file, time, grade, sdr, isGone) {
   return out;
 }
 
+// ---------- wykres dźwięku ----------
+// Dwa ciągi bajtów (0–255) jeden po drugim, po 100 wartości na sekundę: głośność i to, co wybija się ponad tło.
+// W nagraniach z GoPro szum wiatru i jazdy wypełnia zwykły wykres po brzegi, dlatego odcinamy niskie tony i od głośności
+// odejmujemy tło: typowy poziom z 10 s wokół danej chwili. Wynik leży razem z miniaturkami w folderze tymczasowym.
+
+const WAVE_RATE = 100;
+const WAVE_HZ = 8000;
+const waveJobs = new Map();
+
+// Głośność (RMS) każdej setnej sekundy. Czyta strumieniowo, bo godzina dźwięku to ok. 60 MB próbek.
+function loudness(file) {
+  return new Promise((resolve, reject) => {
+    // first_pts=0: gdy dźwięk zaczyna się później niż obraz, na początku ma być cisza, a nie przesunięty wykres
+    const proc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', file, '-map', '0:a:0',
+      '-af', `aresample=${WAVE_HZ}:async=1:first_pts=0,highpass=f=300,highpass=f=300`, '-ac', '1', '-f', 's16le', '-'], { windowsHide: true });
+    const perValue = WAVE_HZ / WAVE_RATE;
+    const out = [];
+    let sum = 0, count = 0, rest = Buffer.alloc(0), stderr = '';
+    proc.stdout.on('data', (chunk) => {
+      const buf = rest.length ? Buffer.concat([rest, chunk]) : chunk;
+      const even = buf.length - (buf.length % 2);
+      for (let i = 0; i < even; i += 2) {
+        const x = buf.readInt16LE(i);
+        sum += x * x;
+        if (++count === perValue) { out.push(Math.sqrt(sum / perValue)); sum = count = 0; }
+      }
+      rest = buf.subarray(even);
+    });
+    proc.stderr.on('data', (d) => { stderr = (stderr + d).slice(-2000); });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code === 0) return resolve(Float32Array.from(out));
+      console.error(stderr.trim());
+      reject(new HttpError(500, 'Nie udało się odczytać dźwięku.'));
+    });
+  });
+}
+
+const percentile = (values, p) => (values.length ? Float32Array.from(values).sort()[Math.min(values.length - 1, Math.floor(values.length * p))] : 0);
+
+function waveBytes(level) {
+  const n = level.length;
+  const step = WAVE_RATE / 2, half = 5 * WAVE_RATE;
+  const floor = [];
+  for (let at = 0; at <= n + step; at += step) floor.push(percentile(level.subarray(Math.max(0, at - half), at + half), 0.3) * 1.5);
+  const event = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(i / step), t = (i % step) / step;
+    event[i] = Math.max(0, level[i] - (floor[k] * (1 - t) + floor[k + 1] * t));
+  }
+  // Skala do najgłośniejszych 0,5% nagrania; dolna granica, żeby w cichym nagraniu nie rozciągnąć samego szumu.
+  const out = Buffer.alloc(n * 2);
+  [level, event].forEach((values, part) => {
+    const top = Math.max(150, percentile(values, 0.995));
+    for (let i = 0; i < n; i++) out[part * n + i] = Math.min(255, Math.round((values[i] / top) * 255));
+  });
+  return out;
+}
+
+async function waveform(file) {
+  let st;
+  try { st = await fsp.stat(file); } catch { throw new HttpError(404, 'Nie znaleziono pliku wideo'); }
+  if (!(await probe(file)).hasAudio) throw new HttpError(404, 'Nagranie nie ma dźwięku');
+  const key = crypto.createHash('sha1').update([file, st.size, st.mtimeMs, 'dźwięk 1'].join('|')).digest('hex');
+  const out = path.join(THUMB_DIR, `${key}.wave`);
+  try { return await fsp.readFile(out); } catch { /* jeszcze nie policzony */ }
+  if (!waveJobs.has(key)) {
+    waveJobs.set(key, (async () => {
+      const bytes = waveBytes(await loudness(file));
+      await fsp.mkdir(THUMB_DIR, { recursive: true });
+      await fsp.writeFile(`${out}.partial`, bytes);
+      await fsp.rename(`${out}.partial`, out);
+      return bytes;
+    })().finally(() => waveJobs.delete(key)));
+  }
+  return waveJobs.get(key);
+}
+
 // ---------- HTTP ----------
 
 function sendJson(res, status, data) {
@@ -722,6 +800,12 @@ async function handle(req, res) {
       const jpg = await fsp.readFile(await thumbnail(file, time, grade, q.get('sdr') === '1', () => res.destroyed));
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': jpg.length, 'Cache-Control': 'private, max-age=3600' });
       return res.end(jpg);
+    }
+    case 'GET /api/wave': {
+      const dir = await resolveDir(q.get('dir'));
+      const bytes = await waveform(path.join(dir, safeVideoName(q.get('name'))));
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'no-store' });
+      return res.end(bytes);
     }
     case 'POST /api/export': {
       const body = await readBody(req);
